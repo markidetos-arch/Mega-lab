@@ -1,4 +1,4 @@
-const CACHE = 'megalab-v5';
+const CACHE = 'megalab-v6';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
@@ -11,6 +11,7 @@ self.addEventListener('fetch', e => {
   // rede primeiro (pega atualizações), cache se estiver offline
   e.respondWith(
     fetch(e.request).then(r => {
+      if (!r.ok) return r;
       const copy = r.clone();
       caches.open(CACHE).then(c => c.put(e.request, copy));
       return r;
