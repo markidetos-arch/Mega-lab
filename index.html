@@ -140,7 +140,7 @@ const dec = (v, d = 3) => v.toLocaleString('pt-BR', { minimumFractionDigits: d, 
 const int = v => Math.round(v).toLocaleString('pt-BR');
 const PRIMOS = new Set([2,3,5,7,11,13,17,19,23,29,31,37,41,43,47,53,59]);
 const sleep = () => new Promise(r => setTimeout(r, 0));
-const key = g => g.join('-');
+const key = g => { let k = 0; for (const n of g) k = k * 61 + n; return k; }; // jogo ordenado -> número único (uso interno)
 const hitsOf = (g, res) => { let c = 0; for (const x of g) if (res.includes(x)) c++; return c; };
 function C(n, k) { if (k < 0 || k > n) return 0; let r = 1; for (let i = 1; i <= k; i++) r = r * (n - k + i) / i; return Math.round(r); }
 const TOTAL = C(60, 6);                                                   // 50.063.860
@@ -150,7 +150,7 @@ const P4M = PH[4] + PH[5] + PH[6];                                         // ch
 function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('show'); clearTimeout(e._t); e._t = setTimeout(() => e.classList.remove('show'), 2600); }
 
 /* ================= estado ================= */
-const VERSAO = 10; // acompanha o cache do sw.js (megalab-v10)
+const VERSAO = 11; // acompanha o cache do sw.js (megalab-v11)
 const KEY = 'megalab-v2'; // chave de armazenamento: não muda entre versões (senão apaga os dados)
 const IDS = ['aleat', 'padrao', 'quentes', 'recentes', 'atrasados', 'previsao', 'otimiza'];
 const FONTES_N = ['Caixa', 'Comunidade'];
@@ -189,7 +189,8 @@ function limpa(o) {
 }
 let S;
 try { S = limpa(JSON.parse(localStorage.getItem(KEY))); } catch (e) { S = DEF(); }
-function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('Não consegui salvar no aparelho'); } }
+let _ver = 0; // sobe a cada save(): invalida os caches de contas do render (placar, pastas, consenso…)
+function save() { _ver++; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('Não consegui salvar no aparelho'); } }
 const prize = h => h >= 4 ? (S.cfg['p' + h] || 0) : 0;
 let _DM = null, _DMn = -1;
 function drawMap() { if (_DMn !== S.draws.length || !_DM) { _DM = new Map(S.draws.map(d => [d.c, d])); _DMn = S.draws.length; } return _DM; }
@@ -198,9 +199,9 @@ function prizeR(c, h) { if (h < 4) return 0; const d = drawMap().get(c), v = d &
 
 /* ================= estatística ================= */
 function feat(g) {
-  let p = 0, s = 0, q = 0, cons = 0, dat = 0; const lin = {};
-  g.forEach((n, i) => { if (n % 2 === 0) p++; s += n; if (PRIMOS.has(n)) q++; if (n <= 31) dat++; if (i && n - g[i - 1] === 1) cons++; const l = Math.floor((n - 1) / 10); lin[l] = (lin[l] || 0) + 1; });
-  return { p, s, q, cons, dat, lin: Math.max(...Object.values(lin)) };
+  let p = 0, s = 0, q = 0, cons = 0, dat = 0; const lin = [0, 0, 0, 0, 0, 0];
+  for (let i = 0; i < 6; i++) { const n = g[i]; if (n % 2 === 0) p++; s += n; if (PRIMOS.has(n)) q++; if (n <= 31) dat++; if (i && n - g[i - 1] === 1) cons++; lin[(n - 1) / 10 | 0]++; }
+  return { p, s, q, cons, dat, lin: Math.max(lin[0], lin[1], lin[2], lin[3], lin[4], lin[5]) };
 }
 class Hist {
   constructor() { this.n = 0; this.cnt = Array(61).fill(0); this.last = Array(61).fill(-1); this.recent = []; this.past = new Set(); this.hp = Array(7).fill(0); this.hs = Array(400).fill(0); this.hq = Array(7).fill(0); this.hr = Array(7).fill(0); this.hl = Array(7).fill(0); this.hc = Array(6).fill(0); this.lastG = null; }
@@ -237,11 +238,22 @@ const STRATS = [
 ];
 const SN = id => id === 'fech' ? '' : id === 'fora' ? 'Jogos de fora' : (STRATS.find(s => s.id === id) || {}).nome || esc(id);
 function amostra(w, k = 6) {
-  const a = []; for (let i = 1; i <= 60; i++) a.push([w ? Math.pow(Math.random(), 1 / w[i]) : Math.random(), i]);
-  a.sort((x, y) => y[0] - x[0]); return a.slice(0, k).map(x => x[1]).sort((x, y) => x - y);
+  // sem pesos: rejeição de distintas (uniforme). Com pesos: sorteio ponderado sem
+  // reposição, uma dezena por vez — mesma distribuição do ranking por chaves
+  // u^(1/w), mas sem ordenar as 60 nem calcular 60 potências a cada tentativa
+  // (com 200 jogos são milhares de tentativas; era o gargalo no celular).
+  if (!w) { const g = new Set(); while (g.size < k) g.add(1 + (Math.random() * 60 | 0)); return [...g].sort((x, y) => x - y); }
+  const pool = [], ws = [], out = []; let tot = 0, m = 60;
+  for (let i = 1; i <= 60; i++) { pool.push(i); ws.push(w[i]); tot += w[i]; }
+  for (let j = 0; j < k; j++) {
+    let x = Math.random() * tot, idx = 0;
+    while (idx < m - 1 && (x -= ws[idx]) > 0) idx++;
+    out.push(pool[idx]); tot -= ws[idx]; m--; pool[idx] = pool[m]; ws[idx] = ws[m]; // swap-remove
+  }
+  return out.sort((x, y) => x - y);
 }
-function passa(g, R, h) {
-  const f = feat(g), ok = (v, r) => v >= r[0] && v <= r[1];
+function passa(g, R, h, f = feat(g)) {
+  const ok = (v, r) => v >= r[0] && v <= r[1];
   if (!ok(f.p, R.p) || !ok(f.s, R.s) || !ok(f.q, R.q) || f.lin > R.lin[1] || f.cons > R.cons[1]) return false;
   if (h.lastG && !ok(hitsOf(g, h.lastG), R.r)) return false;
   return true;
@@ -249,15 +261,23 @@ function passa(g, R, h) {
 function gerar(h, sid, k, excl = [], sc = S.score, anti = false) {
   if (sid === 'otimiza') return gerarOtimizador(k, excl, [], anti, h);
   const st = STRATS.find(s => s.id === sid), w = st.w ? st.w(h) : null, R = st.filtro ? h.ranges() : null, P = st.prev ? consenso(h, sc) : null, ex = new Set(excl);
-  const out = [], ks = new Set(); let t = 0;
+  const out = [], ks = new Set(), mLo = [], mHi = []; let t = 0; // máscaras p/ checar sobreposição rápido
   while (out.length < k && t < 30000) {
     t++; const g = P ? amostraPrev(P) : amostra(w), kk = key(g), strict = t < 20000;
     if (ks.has(kk) || ex.has(kk)) continue;
-    if (strict && h.past.has(kk)) continue;                      // nunca repete um resultado que já saiu
-    if (R && strict && !passa(g, R, h)) continue;
-    if (anti && strict && feat(g).dat > 3) continue;             // anti-divisão: no máx. 3 dezenas de 1 a 31
-    if (strict && !P && out.some(o => hitsOf(o, g) > 2)) continue; // jogos variados entre si
-    out.push(g); ks.add(kk);
+    let lo = 0, hi = 0;
+    if (strict) {
+      if (h.past.has(kk)) continue;                              // nunca repete um resultado que já saiu
+      if (!P) { // sobreposição primeiro: nas estratégias ponderadas é o que mais rejeita
+        lo = maskLo(g); hi = maskHi(g); let ruim = false;
+        for (let i = 0; i < mLo.length; i++) if (pc(mLo[i] & lo) + pc(mHi[i] & hi) > 2) { ruim = true; break; }
+        if (ruim) continue;                                      // jogos variados entre si
+      }
+      const f = R || anti ? feat(g) : null;                      // feat uma vez só (filtro + anti-divisão)
+      if (R && !passa(g, R, h, f)) continue;
+      if (anti && f.dat > 3) continue;                           // anti-divisão: no máx. 3 dezenas de 1 a 31
+    }
+    out.push(g); ks.add(kk); if (!P) { mLo.push(lo || maskLo(g)); mHi.push(hi || maskHi(g)); }
   }
   return out;
 }
@@ -273,11 +293,15 @@ function gerar(h, sid, k, excl = [], sc = S.score, anti = false) {
 const CUSTO_OV = [0, .15, .8, 3.5, 14, 55, 220]; // custo de dois jogos com 0..6 dezenas iguais
 const maskLo = g => { let m = 0; for (const n of g) if (n <= 32) m |= 1 << (n - 1); return m; };
 const maskHi = g => { let m = 0; for (const n of g) if (n > 32) m |= 1 << (n - 33); return m; };
+// popcount de 32 bits (faltava na v10: o otimizador quebrava ao montar o 2º jogo)
+const pc = x => { x = x - ((x >> 1) & 0x55555555); x = (x & 0x33333333) + ((x >> 2) & 0x33333333); return (((x + (x >> 4)) & 0x0f0f0f0f) * 0x01010101) >> 24; };
 const ovMask = (a, b) => pc(a.lo & b.lo) + pc(a.hi & b.hi);
-// chaves inteiras dos subconjuntos de r dezenas (g ordenado): base 61
+// chaves inteiras dos subconjuntos de r dezenas (g ordenado): base 61.
+// Desenrolado (omitir 1 índice p/ r=5, 2 p/ r=4): sem recursão nem alocações extras.
 function subKeys(g, r) {
   const out = [];
-  (function rec(i, d, k) { if (d === r) { out.push(k); return; } for (let j = i; j <= 6 - (r - d); j++) rec(j + 1, d + 1, k * 61 + g[j]); })(0, 0, 0);
+  if (r === 5) { for (let i = 0; i < 6; i++) { let k = 0; for (let j = 0; j < 6; j++) if (j !== i) k = k * 61 + g[j]; out.push(k); } return out; }
+  for (let i = 0; i < 6; i++) for (let j = i + 1; j < 6; j++) { let k = 0; for (let m = 0; m < 6; m++) if (m !== i && m !== j) k = k * 61 + g[m]; out.push(k); }
   return out;
 }
 function coberturaStats(jogos) {
@@ -289,66 +313,83 @@ function coberturaStats(jogos) {
   const vals = freq.slice(1);
   return { n: jogos.length, d4: s4.size, max4: jogos.length * 15, d5: s5.size, max5: jogos.length * 6, freq, mn: Math.min(...vals), mx: Math.max(...vals), maxOv, pares3 };
 }
-function coberturaHTML(jogos) {
-  const st = coberturaStats(jogos); if (!st || st.n < 2) return '';
+const _cobCache = new WeakMap(); // lote -> {refs, st}: não recalcula a cobertura a cada render
+function coberturaHTML(jogos, lote) {
+  let st;
+  if (lote) {
+    const c = _cobCache.get(lote);
+    if (c && c.refs.length === jogos.length && c.refs.every((g, i) => g === jogos[i])) st = c.st;
+    else { st = coberturaStats(jogos); _cobCache.set(lote, { refs: jogos.slice(), st }); }
+  } else st = coberturaStats(jogos);
+  if (!st || st.n < 2) return '';
   return `<div class="conta">🎯 <b>Cobertura deste conjunto:</b> ${st.n} jogo(s) · ${int(st.d4)} combinações distintas de 4 dezenas (máx. ${int(st.max4)}) · ${int(st.d5)} de 5 dezenas (máx. ${int(st.max5)}) · cada dezena aparece de ${st.mn} a ${st.mx} vezes · maior sobreposição entre dois jogos: ${st.maxOv} dezena(s).<br><span class="mu">Espalhar os jogos não prevê números, não garante acerto e não muda a média esperada de 0,60 por jogo.</span></div>`;
 }
 // universo: null = 1..60; ou um grupo restrito de dezenas
 function gerarOtimizador(k, excl = [], viz = [], anti = false, h = null, universo = null) {
   const ex = new Set(excl), out = [], tem = new Set(), freq = Array(61).fill(0);
-  const c4 = new Map(), c5 = new Map(), masks = [];
+  const c4 = new Map(), c5 = new Map(), mLo = [], mHi = []; // máscaras em arrays paralelos (laço quente)
   const pairScale = universo ? .08 : 1, freqW = universo ? .8 : .35;
-  const reg = (g, d) => { for (const key of subKeys(g, 4)) c4.set(key, (c4.get(key) || 0) + d); for (const key of subKeys(g, 5)) c5.set(key, (c5.get(key) || 0) + d); for (const n of g) freq[n] += d; };
+  const reg = (g, d) => { for (const kk of subKeys(g, 4)) c4.set(kk, (c4.get(kk) || 0) + d); for (const kk of subKeys(g, 5)) c5.set(kk, (c5.get(kk) || 0) + d); for (const n of g) freq[n] += d; };
   for (const g of viz) reg(g, 1);
-  const vizM = viz.map(g => ({ lo: maskLo(g), hi: maskHi(g) }));
+  const vizLo = viz.map(maskLo), vizHi = viz.map(maskHi);
   const sorteia = () => { // 6 dezenas distintas por rejeição (bem mais rápido que ordenar 60)
     const g = new Set();
     while (g.size < 6) g.add(universo ? universo[Math.random() * universo.length | 0] : 1 + (Math.random() * 60 | 0));
     return [...g].sort((x, y) => x - y);
   };
-  const valido = g => !tem.has(key(g)) && !ex.has(key(g)) && !(h && h.past.has(key(g))) && !(anti && !universo && feat(g).dat > 3);
+  const valido = (g, kk = key(g)) => !tem.has(kk) && !ex.has(kk) && !(h && h.past.has(kk)) && !(anti && !universo && feat(g).dat > 3);
   const leve = typeof UI !== 'undefined' && UI.bt; // no backtest roda centenas de vezes: versão leve p/ não travar o celular
   const trials = leve ? 14 : k <= 10 ? 28 : k <= 30 ? 26 : k <= 100 ? 22 : 16;
   while (out.length < k) {
-    let best = null, bs = -Infinity;
+    let best = null, bestK = null, bs = -Infinity;
     for (let t = 0; t < trials; t++) {
-      const g = sorteia(); if (!valido(g)) continue;
-      const m = { lo: maskLo(g), hi: maskHi(g) };
+      const g = sorteia(), kk0 = key(g); if (!valido(g, kk0)) continue;
+      const lo = maskLo(g), hi = maskHi(g);
       let novos4 = 0, novos5 = 0, custo = 0, sf = 0;
-      for (const kk of subKeys(g, 4)) if (!c4.get(kk)) novos4++;
-      for (const kk of subKeys(g, 5)) if (!c5.get(kk)) novos5++;
-      for (const o of masks) custo += CUSTO_OV[ovMask(o, m)];
-      for (const o of vizM) custo += CUSTO_OV[ovMask(o, m)];
+      for (let i = 0; i < 6; i++) { let kk = 0; for (let j = 0; j < 6; j++) if (j !== i) kk = kk * 61 + g[j]; if (!c5.get(kk)) novos5++; }
+      for (let i = 0; i < 6; i++) for (let j = i + 1; j < 6; j++) { let kk = 0; for (let m = 0; m < 6; m++) if (m !== i && m !== j) kk = kk * 61 + g[m]; if (!c4.get(kk)) novos4++; }
+      for (let j = 0; j < mLo.length; j++) custo += CUSTO_OV[pc(mLo[j] & lo) + pc(mHi[j] & hi)];
+      for (let j = 0; j < vizLo.length; j++) custo += CUSTO_OV[pc(vizLo[j] & lo) + pc(vizHi[j] & hi)];
       for (const n of g) sf += freq[n];
       const score = novos4 * 4 + novos5 * 12 - custo * pairScale - sf * freqW + Math.random() * .01;
-      if (score > bs) { bs = score; best = g; }
+      if (score > bs) { bs = score; best = g; bestK = kk0; }
     }
     if (!best) break;
-    out.push(best); tem.add(key(best)); masks.push({ lo: maskLo(best), hi: maskHi(best) }); reg(best, 1);
+    out.push(best); tem.add(bestK); mLo.push(maskLo(best)); mHi.push(maskHi(best)); reg(best, 1);
   }
   // melhoria local: troca um jogo por um candidato se o objetivo total cair
   const alvo = (out.length + viz.length) * 6 / (universo ? universo.length : 60);
-  const pairCost = (m, idx) => { let c = 0; for (let j = 0; j < masks.length; j++) if (j !== idx) c += CUSTO_OV[ovMask(masks[j], m)]; for (const o of vizM) c += CUSTO_OV[ovMask(o, m)]; return c * pairScale; };
+  const pairCost = (lo, hi, idx) => { let c = 0; for (let j = 0; j < mLo.length; j++) if (j !== idx) c += CUSTO_OV[pc(mLo[j] & lo) + pc(mHi[j] & hi)]; for (let j = 0; j < vizLo.length; j++) c += CUSTO_OV[pc(vizLo[j] & lo) + pc(vizHi[j] & hi)]; return c * pairScale; };
   const distinctDelta = (velho, novo, r, mapa) => {
-    const so = new Set(subKeys(velho, r)), sn = new Set(subKeys(novo, r)); let d = 0;
-    for (const kk of sn) if (!mapa.get(kk) || (mapa.get(kk) === 1 && so.has(kk))) d++;
-    for (const kk of so) if (mapa.get(kk) === 1 && !sn.has(kk)) d--;
+    const so = subKeys(velho, r), sn = subKeys(novo, r); let d = 0;
+    for (const kk of sn) if (!mapa.get(kk) || (mapa.get(kk) === 1 && so.includes(kk))) d++;
+    for (const kk of so) if (mapa.get(kk) === 1 && !sn.includes(kk)) d--;
     return d;
   };
+  // custo de sobreposição de cada jogo atual, cacheado: só muda quando uma troca é aceita
+  const pcAtual = out.map((_, i) => pairCost(mLo[i], mHi[i], i));
   const swaps = leve ? 80 : out.length <= 10 ? 150 : out.length <= 30 ? 450 : out.length <= 100 ? 1800 : 2500;
-  for (let s2 = 0; s2 < swaps && out.length > 1; s2++) {
-    const idx = Math.random() * out.length | 0, cand = sorteia(), velho = out[idx];
-    if (!valido(cand)) continue;
-    const m = { lo: maskLo(cand), hi: maskHi(cand) };
+  // parada cedo: muitas trocas seguidas sem melhorar = ganho marginal ~zero, não vale travar a tela
+  const semMelhoraMax = leve ? 40 : Math.max(400, out.length * 2);
+  let semMelhora = 0;
+  for (let s2 = 0; s2 < swaps && out.length > 1 && semMelhora < semMelhoraMax; s2++) {
+    const idx = Math.random() * out.length | 0, cand = sorteia(), velho = out[idx], candK = key(cand);
+    if (!valido(cand, candK)) { semMelhora++; continue; }
+    const lo = maskLo(cand), hi = maskHi(cand);
     let dFreq = 0; const afet = new Set([...velho, ...cand]);
     for (const n of afet) { const antes = freq[n], depois = antes - (velho.includes(n) ? 1 : 0) + (cand.includes(n) ? 1 : 0); dFreq += (depois - alvo) ** 2 - (antes - alvo) ** 2; }
-    const delta = pairCost(m, idx) - pairCost(masks[idx], idx)
+    const candCost = pairCost(lo, hi, idx);
+    const delta = candCost - pcAtual[idx]
       - 4 * distinctDelta(velho, cand, 4, c4) - 12 * distinctDelta(velho, cand, 5, c5)
       + dFreq * freqW * .5;
     if (delta < 0) {
+      semMelhora = 0;
+      const velhoLo = mLo[idx], velhoHi = mHi[idx];
+      for (let j = 0; j < mLo.length; j++) if (j !== idx) pcAtual[j] += (CUSTO_OV[pc(mLo[j] & lo) + pc(mHi[j] & hi)] - CUSTO_OV[pc(mLo[j] & velhoLo) + pc(mHi[j] & velhoHi)]) * pairScale;
+      pcAtual[idx] = candCost;
       reg(velho, -1); tem.delete(key(velho));
-      out[idx] = cand; masks[idx] = m; tem.add(key(cand)); reg(cand, 1);
-    }
+      out[idx] = cand; mLo[idx] = lo; mHi[idx] = hi; tem.add(candK); reg(cand, 1);
+    } else semMelhora++;
   }
   return out;
 }
@@ -375,17 +416,25 @@ function acc(sc, hits) { sc.j++; sc.h[hits]++; }
 const soma = sc => sc.h.reduce((a, c, i) => a + c * i, 0);
 const media = sc => sc.j ? soma(sc) / sc.j : 0;
 const FREIO = 1000; // na Mega a média balança muito: o freio é maior que o da Lotofácil (300)
+const _rankSigKey = sc => STRATS.map(s => { const x = sc[s.id]; return x ? x.j + ':' + soma(x) : '0'; }).join('|');
+let _rankC = null, _rankSig = '';
 function ranking(sc = S.score) {
+  const sig = sc === S.score ? _rankSigKey(sc) : null;
+  if (sig && sig === _rankSig && _rankC) return _rankC;
   const rows = STRATS.map(s => ({ s, sc: sc[s.id] || emptySc() }));
   const tj = rows.reduce((a, r) => a + r.sc.j, 0), base = tj ? rows.reduce((a, r) => a + soma(r.sc), 0) / tj : MEDIA0;
   rows.forEach(r => { r.adj = (soma(r.sc) + FREIO * base) / (r.sc.j + FREIO); r.med = media(r.sc); r.t3 = r.sc.j ? (r.sc.h[3] + r.sc.h[4] + r.sc.h[5] + r.sc.h[6]) / r.sc.j : 0; });
-  return rows.sort((a, b) => b.adj - a.adj);
+  rows.sort((a, b) => b.adj - a.adj);
+  if (sig) { _rankSig = sig; _rankC = rows; }
+  return rows;
 }
 // a previsão só pode escolher seus jogos depois de provar, AO VIVO, que acerta acima da sorte
 const PREV_MIN = 100;
+let _prevStC = null, _prevStV = -1;
 function prevStatus() {
+  if (_prevStV === _ver && _prevStC) return _prevStC;
   const viva = (S.prevs || []).filter(p => p.hits != null), n = viva.length, med = n ? viva.reduce((a, p) => a + p.hits, 0) / n : 0, lim = n ? MEDIA0 + 2 * SD0 / Math.sqrt(n) : 1;
-  return { n, med, lim, ok: n >= PREV_MIN && med > lim };
+  _prevStV = _ver; return _prevStC = { n, med, lim, ok: n >= PREV_MIN && med > lim };
 }
 function lider() {
   const r = ranking(), tot = r.reduce((a, x) => a + x.sc.j, 0); if (!tot) return 'padrao';
@@ -573,7 +622,11 @@ const syncTxt = () => !S.sync ? 'Ainda não buscou.' : S.sync.ok ? `Última busc
 /* ================= previsão por consenso (NÃO é o resultado real) ================= */
 const VOTANTES = ['quentes', 'recentes', 'atrasados'];
 // cada estratégia ordena as 60 dezenas (1ª = 60 pts … 60ª = 1 pt); o voto vale 3, 2 ou 1 conforme a posição dela no ranking
+let _consC = null, _consSig = '';
 function consenso(h, sc = S.score) {
+  // cache só do consenso "ao vivo" (histórico atual + placar atual); no backtest recalcula
+  const sig = sc === S.score && h.n === S.draws.length ? h.n + '|' + S.cfg.janela + '|' + _rankSigKey(sc) : null;
+  if (sig && sig === _consSig && _consC) return _consC;
   const temDados = VOTANTES.some(id => sc[id] && sc[id].j);
   const ord = temDados ? ranking(sc).map(r => r.s.id).filter(id => VOTANTES.includes(id)) : VOTANTES;
   const pesos = {}; ord.forEach((id, i) => pesos[id] = temDados ? 3 - i : 2);
@@ -583,12 +636,22 @@ function consenso(h, sc = S.score) {
     rk.forEach((n, i) => { pts[n] += (60 - i) * pesos[id]; });
   }
   const ordem = Array.from({ length: 60 }, (_, i) => i + 1).sort((a, b) => pts[b] - pts[a] || a - b);
-  return { pts, ordem, pesos, g: ordem.slice(0, 6).sort((a, b) => a - b), beirada: ordem.slice(6, 9) };
+  const P = { pts, ordem, pesos, g: ordem.slice(0, 6).sort((a, b) => a - b), beirada: ordem.slice(6, 9) };
+  if (sig) { _consSig = sig; _consC = P; }
+  return P;
 }
 // 6ª estratégia: X dezenas da previsão + o resto vindo da beirada (mais chance) e das outras
 function amostraPrev(P) {
   const fix = Math.min(5, Math.max(2, Math.trunc(S.cfg.prevFix || 4))), top = P.ordem.slice(0, 6), resto = P.ordem.slice(6);
-  const pega = (arr, k, w) => arr.map(n => [Math.pow(Math.random(), 1 / w(n)), n]).sort((a, b) => b[0] - a[0]).slice(0, k).map(x => x[1]);
+  const pega = (arr, k, w) => { // ponderado sem reposição, sem ordenar o resto todo
+    const pool = arr.slice(), ws = pool.map(w), out = []; let tot = ws.reduce((a, b) => a + b, 0), m = pool.length;
+    for (let j = 0; j < k && m; j++) {
+      let x = Math.random() * tot, idx = 0;
+      while (idx < m - 1 && (x -= ws[idx]) > 0) idx++;
+      out.push(pool[idx]); tot -= ws[idx]; m--; pool[idx] = pool[m]; ws[idx] = ws[m];
+    }
+    return out;
+  };
   return [...pega(top, fix, () => 1), ...pega(resto, 6 - fix, n => P.beirada.includes(n) ? 3 : 1)].sort((a, b) => a - b);
 }
 function atualizaPrevisoes() {
@@ -697,8 +760,11 @@ function addFora(st) {
 }
 function selJ(rid, lid, i) { const [, l] = findL(rid, lid); l.jogos[i].sel = !l.jogos[i].sel; save(); render(); }
 function selTodos(rid, lid, v) { const [, l] = findL(rid, lid); l.jogos.forEach(j => { if (j.st === 'novo') j.sel = v; }); save(); render(); }
+let _gastoC = null, _gastoK = '';
 function gastoMes(ref = new Date()) {
-  let t = 0; for (const r of S.rounds) for (const l of r.lotes) { const d = new Date(l.ts); if (d.getMonth() === ref.getMonth() && d.getFullYear() === ref.getFullYear()) t += salvosL(l).length * (l.preco || S.cfg.preco) / (l.cotas || 1); } return t;
+  const gk = _ver + '|' + ref.getFullYear() + '-' + ref.getMonth();
+  if (gk === _gastoK && _gastoC != null) return _gastoC;
+  let t = 0; for (const r of S.rounds) for (const l of r.lotes) { const d = new Date(l.ts); if (d.getMonth() === ref.getMonth() && d.getFullYear() === ref.getFullYear()) t += salvosL(l).length * (l.preco || S.cfg.preco) / (l.cotas || 1); } _gastoK = gk; return _gastoC = t;
 }
 function guardar(rid, lid, st) {
   const [r, l] = findL(rid, lid), sel = l.jogos.filter(j => j.st === 'novo' && j.sel);
@@ -739,28 +805,35 @@ function conferir(c, nums) {
   const tot = rs.reduce((a, r) => a + parteR(r), 0), nj = rs.reduce((a, r) => a + salvos(r).length, 0);
   toast(!rs.length ? 'Resultado salvo no histórico' : !nj ? 'Conferido (você não tinha jogos salvos)' : tot ? `Premiado! ${brl(tot)} (sua parte)` : 'Conferido. Sem prêmio dessa vez');
 }
+let _placarC = null, _placarV = -1;
 function placar() {
+  if (_placarV === _ver && _placarC) return _placarC;
   let gasto = 0, ganho = 0, prem = 0, n = 0;
   for (const r of S.rounds) {
     if (!r.res) continue; let any = false, pg = 0;
     for (const l of r.lotes) { const sv = salvosL(l); if (!sv.length) continue; any = true; const ct = l.cotas || 1; gasto += sv.length * (l.preco || S.cfg.preco) / ct; pg += premioL(l, r) / ct; }
     if (any) { n++; ganho += pg; if (pg) prem++; }
   }
-  return { gasto, ganho, saldo: ganho - gasto, prem, n };
+  _placarV = _ver; return _placarC = { gasto, ganho, saldo: ganho - gasto, prem, n };
 }
 // suas estatísticas: só jogos salvos (apostados) que já foram conferidos
+let _statsC = null, _statsV = -1;
 function minhasStats() {
+  if (_statsV === _ver && _statsC) return _statsC;
   const dist = [0, 0, 0, 0, 0, 0, 0], anos = {}; let n = 0;
   for (const r of S.rounds) { if (!r.res) continue; for (const l of r.lotes) { const sv = salvosL(l); if (!sv.length) continue; const ct = l.cotas || 1, y = new Date(l.ts).getFullYear(); anos[y] = anos[y] || { g: 0, w: 0, j: 0 }; anos[y].g += sv.length * (l.preco || S.cfg.preco) / ct; for (const g of sv) { const h = hitsOf(g, r.res); dist[h]++; n++; anos[y].j++; anos[y].w += prizeR(r.c, h) / ct; } } }
-  return { dist, n, anos };
+  _statsV = _ver; return _statsC = { dist, n, anos };
 }
 // conta honesta: quanto volta em média e a chance de pelo menos uma quadra
+let _honestaC = {}, _honestaV = -1;
 function contaHonesta(n, V) {
+  if (_honestaV !== _ver) { _honestaV = _ver; _honestaC = {}; }
+  const ck = n + '|' + (V ? 1 : 0); if (_honestaC[ck]) return _honestaC[ck];
   const ds = S.draws.slice(-60).filter(d => d.pr && d.pr[4] > 0);
   const med = h => { const v = ds.map(d => d.pr[h]).filter(x => x > 0); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : prize(h); };
   const sena = V ? (S.prox?.vir || prize(6)) : (S.prox?.est || prize(6));
   const E = PH[4] * med(4) + PH[5] * med(5) + PH[6] * sena;
-  return { E, ret: S.cfg.preco ? E / S.cfg.preco : 0, p: 1 - Math.pow(1 - P4M, n) };
+  return _honestaC[ck] = { E, ret: S.cfg.preco ? E / S.cfg.preco : 0, p: 1 - Math.pow(1 - P4M, n) };
 }
 const honestaHTML = (n, V) => { if (!n) return ''; const h = contaHonesta(n, V); return `<div class="honesta">🧮 <b>Conta honesta:</b> com ${n} jogo(s), a chance de pelo menos uma quadra é de ~1 em ${int(1 / h.p)}. Em média, cada ${brl(S.cfg.preco)} apostado volta ~${brl(h.E)} em prêmios (${pct(h.ret)}).</div>`; };
 
@@ -790,7 +863,7 @@ function calibrar() {
 }
 
 /* ================= interface ================= */
-const UI = { op: {}, sim: {}, teim: {}, aberto: {}, tab: 'jogar', modo: 'mega', sub: 'gerar', sel: new Set(), ultimo: null, numJ: 'todos', bt: null };
+const UI = { op: {}, sim: {}, teim: {}, aberto: {}, pastaN: 30, tab: 'jogar', modo: 'mega', sub: 'gerar', sel: new Set(), ultimo: null, numJ: 'todos', bt: null };
 const ICONS = {
   jogar: '<path d="M12 3l2.6 5.6 6.1.6-4.6 4.1 1.3 6-5.4-3.1-5.4 3.1 1.3-6L3.3 9.2l6.1-.6z"/>',
   salvos: '<path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/>',
@@ -869,7 +942,7 @@ function vJogar() {
     const tipo = SN(l.strat);
     h += `<div class="lote" id="lote-${l.id}"><div class="row" style="gap:12px;flex-wrap:nowrap"><span class="fic">📁</span><span><b>Lote fechado · ${js.length} jogo(s)</b><br><span class="mu">${quando}${tipo ? ' · ' + tipo : ''}</span></span></div>
       ${l.info && l.strat !== 'fech' ? `<div class="conta">${esc(l.info)}</div>` : ''}
-      ${l.strat === 'otimiza' || l.strat === 'fech' ? coberturaHTML(js.map(([j]) => j.g)) : ''}
+      ${l.strat === 'otimiza' || l.strat === 'fech' ? coberturaHTML(js.map(([j]) => j.g), l) : ''}
       ${honestaHTML(aberto ? nSel : js.length, r.virada)}
       ${!r.virada ? `<label class="f">🔁 Teimosinha (repetir nos próximos concursos)</label><select onchange="UI.teim[${l.id}]=+this.value;render()">${[1, 2, 4, 8, 12].map(v => `<option value="${v}" ${v === N ? 'selected' : ''}>${v === 1 ? 'Só este concurso' : v + ' concursos (' + r.c + ' a ' + (r.c + v - 1) + ')'}</option>`).join('')}</select>` : ''}
       <div class="grid2" style="margin-top:10px"><button class="btn" onclick="confirmarLote(${r.id},${l.id})">Confirmar lote · ${custo(js.length * N, ct)}</button><button class="btn sec" onclick="UI.aberto[${l.id}]=!UI.aberto[${l.id}];render()">${aberto ? 'Fechar pasta' : 'Abrir e ver'}</button></div>
@@ -977,34 +1050,64 @@ function vAjuda() {
   sec('⚠️ O aviso honesto', `<p>Nenhuma estratégia, ranking, previsão ou simulação muda a chance de um jogo de 6 dezenas:</p><ul><li>quadra: <b>1 em 2.332</b>;</li><li>quina: <b>1 em 154.518</b>;</li><li>sena: <b>1 em 50.063.860</b>.</li></ul>
     <p>O app serve para organizar, conferir e mostrar, com números de verdade, como cada ideia se sai. Jogue só o que pode perder e se divirta. 🍀</p>`);
 }
-function vSalvos() {
-  const pastas = [];
-  for (const r of S.rounds) for (const l of r.lotes) {
-    const sv = salvosL(l), rs = rascL(l);
-    if (!sv.length && !rs.length) continue;
-    const pr = gs => r.res ? gs.reduce((a, g) => a + prizeR(r.c, hitsOf(g, r.res)), 0) : 0;
-    pastas.push({ r, l, sv, rs, ganho: pr(sv), teria: pr(rs) });
-  }
-  pastas.sort((a, b) => b.l.ts - a.l.ts || b.r.c - a.r.c);
-  if (!pastas.length) return `<div class="card"><h2>Pastas</h2><p class="mu" style="margin:0">Ainda não tem nada aqui. Cada vez que você gera jogos e salva (ou guarda como rascunho), vira uma pasta com data, hora e concurso.</p></div>`;
-  const f = UI.pasta || 'todas', list = pastas.filter(p => f === 'todas' || (f === 'prem' && p.ganho) || (f === 'teria' && p.teria) || (f === 'pend' && !p.r.res));
-  const tot = pastas.reduce((a, p) => a + p.ganho / (p.l.cotas || 1), 0), tt = pastas.reduce((a, p) => a + p.teria / (p.l.cotas || 1), 0);
-  let h = `<div class="card"><div class="stats"><div class="stat"><b>${pastas.length}</b><span>pastas</span></div><div class="stat"><b class="${tot ? 'pos' : ''}">${brl(tot)}</b><span>ganho (sua parte)</span></div><div class="stat"><b style="color:${tt ? 'var(--warn)' : 'inherit'}">${brl(tt)}</b><span>rascunhos teriam</span></div></div></div>
-    <div class="seg">${[['todas', 'Todas'], ['pend', 'Aguardando'], ['prem', '🏆 Ganhou'], ['teria', '💡 Teria']].map(([k, n]) => `<button class="${f === k ? 'on' : ''}" onclick="UI.pasta='${k}';render()">${n}</button>`).join('')}</div>`;
-  if (!list.length) return h + `<div class="card"><p class="mu" style="margin:0">Nenhuma pasta nesse filtro.</p></div>`;
-  return h + list.map(({ r, l, sv, rs, ganho, teria }) => {
-    const d = new Date(l.ts), quando = d.toLocaleDateString('pt-BR') + ' às ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }), ct = l.cotas || 1, preco = l.preco || S.cfg.preco;
-    const st = !r.res ? `<span class="pill">aguardando</span>` : ganho ? `<span class="pill ok">🏆 ${brl(ganho / ct)}</span>` : teria ? `<span class="pill wn">💡 ${brl(teria)}</span>` : `<span class="pill">sem prêmio</span>`;
-    const tags = [l.teim && l.teim.n > 1 ? `🔁 ${l.teim.i}/${l.teim.n}` : '', ct > 1 ? `👥 ${ct} cotas` : '', l.strat === 'fora' ? '✍️ de fora' : '', l.prev ? '🔮 previsão' : ''].filter(Boolean).join(' · ');
-    const jogo = (g, lbl) => { const ht = r.res ? hitsOf(g, r.res) : 0, p = prizeR(r.c, ht); return `<div class="game ${r.res && ht >= 4 ? 'win' : ''}"><div class="lbl"><span>${lbl}</span>${r.res ? (ht >= 4 ? `<span class="pill ok">🏆 ${acertoTxt(ht)}${p ? ' · ' + brl(p) : ''}</span>` : `<span><b>${ht}</b> acerto${ht === 1 ? '' : 's'}</span>`) : ''}</div>${balls(g, r.res)}</div>`; };
-    return `<details class="card folder ${ganho ? 'win' : teria ? 'maybe' : ''}" ${UI.op[l.id] ? 'open' : ''} ontoggle="UI.op[${l.id}]=this.open"><summary class="row sp"><span class="row" style="gap:12px;flex-wrap:nowrap"><span class="fic">${ganho ? '🏆' : teria ? '💡' : r.virada ? '✨' : '📁'}</span><span><b>${r.virada ? 'Virada · ' : ''}Concurso ${r.c}</b> <span class="mu">· ${sv.length + rs.length} jogos</span><br><span class="mu">${quando}${tags ? '<br>' + tags : ''}</span></span></span>${st}</summary>
-      <div style="margin-top:10px">${l.info && l.strat !== 'fech' ? `<p class="mu" style="margin-top:0">${esc(l.info)}</p>` : ''}${r.res ? `<h3 style="margin-top:0">Sorteadas</h3>${balls(r.res)}` : ''}
+// Conteúdo de UMA pasta (jogos, rascunhos, simulação): só é montado quando a
+// pasta abre. Antes o render montava os jogos de TODAS as pastas, mesmo
+// fechadas — com dezenas de pastas de 200 jogos eram MBs de HTML e a aba
+// Salvos travava no celular. Premiadas na frente e rascunhos, como antes.
+function pastaConteudoHTML(r, l, sv, rs, ganho, teria) {
+  const ct = l.cotas || 1, preco = l.preco || S.cfg.preco;
+  const jogo = (g, lbl) => { const ht = r.res ? hitsOf(g, r.res) : 0, p = prizeR(r.c, ht); return `<div class="game ${r.res && ht >= 4 ? 'win' : ''}"><div class="lbl"><span>${lbl}</span>${r.res ? (ht >= 4 ? `<span class="pill ok">🏆 ${acertoTxt(ht)}${p ? ' · ' + brl(p) : ''}</span>` : `<span><b>${ht}</b> acerto${ht === 1 ? '' : 's'}</span>`) : ''}</div>${balls(g, r.res)}</div>`; };
+  return `${l.info && l.strat !== 'fech' ? `<p class="mu" style="margin-top:0">${esc(l.info)}</p>` : ''}${r.res ? `<h3 style="margin-top:0">Sorteadas</h3>${balls(r.res)}` : ''}
       ${sv.length ? `<h3>Para apostar (${sv.length} · ${brl(sv.length * preco)}${ct > 1 ? ' · ' + brl(sv.length * preco / ct) + '/cota' : ''})${r.res ? ' · premiadas na frente' : ''}</h3>${r.res && ganho && ct > 1 ? `<div class="note" style="margin:0 0 6px">Prêmio do bolão ${brl(ganho)} · <b>${brl(ganho / ct)} por cota</b></div>` : ''}${ordenaPremiadas(sv, r.res).map(([g, i]) => jogo(g, 'Jogo ' + (i + 1))).join('')}` : ''}
       ${rs.length ? `<h3>Rascunhos (${rs.length})</h3>${r.res && teria ? `<div class="note" style="margin:0 0 6px;color:var(--warn)">💡 Se tivesse apostado estes rascunhos, você poderia ter ganho <b>${brl(teria)}</b>.</div>` : r.res ? `<p class="mu" style="margin:0">Os rascunhos não teriam dado prêmio.</p>` : ''}${ordenaPremiadas(rs, r.res).map(([g, i]) => jogo(g, 'Rascunho ' + (i + 1))).join('')}` : ''}
       <div class="grid2" style="margin-top:12px"><button class="btn sec sm" onclick="copiar(textoPasta(${r.id},${l.id}))">Copiar texto</button><button class="btn sm" onclick="compartilhar(${r.id},${l.id})">Compartilhar</button></div>
       ${simHTML(r, l)}
-      <div style="margin-top:8px;text-align:center"><button class="lnk red" onclick="apagarPasta(${r.id},${l.id})">Apagar pasta</button></div></div></details>`;
+      <div style="margin-top:8px;text-align:center"><button class="lnk red" onclick="apagarPasta(${r.id},${l.id})">Apagar pasta</button></div>`;
+}
+// abrir: monta o conteúdo na hora (sem render da tela toda, sem perder a rolagem);
+// fechar: esvazia o conteúdo p/ liberar a tela — reabrir monta de novo
+function togPasta(rid, lid, aberta) {
+  UI.op[lid] = aberta;
+  const el = document.getElementById('pasta-body-' + lid); if (!el) return;
+  if (!aberta) { el.innerHTML = ''; return; }
+  if (el.innerHTML) return;
+  const [r, l] = findL(rid, lid); if (!l) return;
+  const sv = salvosL(l), rs = rascL(l), pr = gs => r.res ? gs.reduce((a, g) => a + prizeR(r.c, hitsOf(g, r.res)), 0) : 0;
+  el.innerHTML = pastaConteudoHTML(r, l, sv, rs, pr(sv), pr(rs));
+}
+let _pastasC = null, _pastasV = -1; // contas das pastas memoizadas por versão do estado
+function vSalvos() {
+  let pastas;
+  if (_pastasV === _ver && _pastasC) pastas = _pastasC;
+  else {
+    pastas = [];
+    for (const r of S.rounds) for (const l of r.lotes) {
+      const sv = salvosL(l), rs = rascL(l);
+      if (!sv.length && !rs.length) continue;
+      const pr = gs => r.res ? gs.reduce((a, g) => a + prizeR(r.c, hitsOf(g, r.res)), 0) : 0;
+      pastas.push({ r, l, sv, rs, ganho: pr(sv), teria: pr(rs) });
+    }
+    pastas.sort((a, b) => b.l.ts - a.l.ts || b.r.c - a.r.c);
+    _pastasV = _ver; _pastasC = pastas;
+  }
+  if (!pastas.length) return `<div class="card"><h2>Pastas</h2><p class="mu" style="margin:0">Ainda não tem nada aqui. Cada vez que você gera jogos e salva (ou guarda como rascunho), vira uma pasta com data, hora e concurso.</p></div>`;
+  const f = UI.pasta || 'todas', list = pastas.filter(p => f === 'todas' || (f === 'prem' && p.ganho) || (f === 'teria' && p.teria) || (f === 'pend' && !p.r.res));
+  const tot = pastas.reduce((a, p) => a + p.ganho / (p.l.cotas || 1), 0), tt = pastas.reduce((a, p) => a + p.teria / (p.l.cotas || 1), 0);
+  let h = `<div class="card"><div class="stats"><div class="stat"><b>${pastas.length}</b><span>pastas</span></div><div class="stat"><b class="${tot ? 'pos' : ''}">${brl(tot)}</b><span>ganho (sua parte)</span></div><div class="stat"><b style="color:${tt ? 'var(--warn)' : 'inherit'}">${brl(tt)}</b><span>rascunhos teriam</span></div></div></div>
+    <div class="seg">${[['todas', 'Todas'], ['pend', 'Aguardando'], ['prem', '🏆 Ganhou'], ['teria', '💡 Teria']].map(([k, n]) => `<button class="${f === k ? 'on' : ''}" onclick="UI.pasta='${k}';UI.pastaN=30;render()">${n}</button>`).join('')}</div>`;
+  if (!list.length) return h + `<div class="card"><p class="mu" style="margin:0">Nenhuma pasta nesse filtro.</p></div>`;
+  // só a capa das pastas fechadas; e no máximo UI.pastaN capas por vez (mais recentes primeiro)
+  const mostra = list.slice(0, UI.pastaN || 30);
+  h += mostra.map(({ r, l, sv, rs, ganho, teria }) => {
+    const d = new Date(l.ts), quando = d.toLocaleDateString('pt-BR') + ' às ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }), ct = l.cotas || 1;
+    const st = !r.res ? `<span class="pill">aguardando</span>` : ganho ? `<span class="pill ok">🏆 ${brl(ganho / ct)}</span>` : teria ? `<span class="pill wn">💡 ${brl(teria)}</span>` : `<span class="pill">sem prêmio</span>`;
+    const tags = [l.teim && l.teim.n > 1 ? `🔁 ${l.teim.i}/${l.teim.n}` : '', ct > 1 ? `👥 ${ct} cotas` : '', l.strat === 'fora' ? '✍️ de fora' : '', l.prev ? '🔮 previsão' : ''].filter(Boolean).join(' · ');
+    const aberta = !!UI.op[l.id];
+    return `<details class="card folder ${ganho ? 'win' : teria ? 'maybe' : ''}" ${aberta ? 'open' : ''} ontoggle="togPasta(${r.id},${l.id},this.open)"><summary class="row sp"><span class="row" style="gap:12px;flex-wrap:nowrap"><span class="fic">${ganho ? '🏆' : teria ? '💡' : r.virada ? '✨' : '📁'}</span><span><b>${r.virada ? 'Virada · ' : ''}Concurso ${r.c}</b> <span class="mu">· ${sv.length + rs.length} jogos</span><br><span class="mu">${quando}${tags ? '<br>' + tags : ''}</span></span></span>${st}</summary>
+      <div style="margin-top:10px" id="pasta-body-${l.id}">${aberta ? pastaConteudoHTML(r, l, sv, rs, ganho, teria) : ''}</div></details>`;
   }).join('');
+  if (list.length > mostra.length) h += `<button class="btn sec" style="width:100%" onclick="UI.pastaN=(UI.pastaN||30)+30;render()">Mostrar mais pastas (${list.length - mostra.length} restantes)</button>`;
+  return h;
 }
 const pastaJogos = (rid, lid) => { const [, l] = findL(rid, lid), sv = salvosL(l); return sv.length ? sv : l.jogos.map(j => j.g); };
 function textoPasta(rid, lid) {
