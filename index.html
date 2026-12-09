@@ -151,7 +151,7 @@ const P4M = PH[4] + PH[5] + PH[6];                                         // ch
 function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('show'); clearTimeout(e._t); e._t = setTimeout(() => e.classList.remove('show'), 2600); }
 
 /* ================= estado ================= */
-const VERSAO = 7; // acompanha o cache do sw.js (megalab-v7)
+const VERSAO = 8; // acompanha o cache do sw.js (megalab-v8)
 const KEY = 'megalab-v2'; // chave de armazenamento: não muda entre versões (senão apaga os dados)
 const IDS = ['aleat', 'padrao', 'quentes', 'recentes', 'atrasados', 'previsao', 'otimiza'];
 const FONTES_N = ['Caixa', 'Comunidade'];
@@ -981,27 +981,22 @@ function vJogar() {
     <button class="btn" id="gbtn" onclick="gerarMais()">Gerar ${qtd} jogo(s) · ${custo(qtd, ct)}</button></div>
     ${orcamentoHTML(qtd, ct)}`;
   } else if (UI.sub === 'fech') {
-    const cond = UI.fechModo !== 'classico';
-    if (!UI.fsel) { UI.fsel = fechPadrao(cond ? 12 : 10); UI.fechManual = false; UI.fechOrigem = FECH_ORIGEM_AUTO; }
+    const cond = false; UI.fechModo = 'classico';
+    if (!UI.fsel) { UI.fsel = fechPadrao(10); UI.fechManual = false; UI.fechOrigem = FECH_ORIGEM_AUTO; }
     const n = UI.fsel.size, grupo = [...UI.fsel].sort((a, b) => a - b);
-    h += `<div class="seg" style="margin-top:12px"><button class="${cond ? 'on' : ''}" onclick="setFechModo('cond')">Condicional (por orçamento)</button><button class="${cond ? '' : 'on'}" onclick="setFechModo('classico')">Clássico (garantia)</button></div>
-    ${fechExplicaHTML(cond, n, qtd, UI.gar || 4)}
+    h += `    ${fechExplicaHTML(cond, n, qtd, UI.gar || 4)}
     <p style="margin:12px 0 8px"><span class="mu">${UI.fechManual ? 'Grupo atual:' : 'Grupo que o app escolheu para você:'}</span><br><b>${grupo.length ? grupo.map(pad).join(' ') : '(vazio — o app completa ao gerar)'}</b>${UI.fechOrigem ? `<br><span class="mu">${esc(UI.fechOrigem)}</span>` : ''}</p>
-    ${cond ? `<button class="btn" id="fechCondBtn" onclick="fecharCondMais()">Gerar fechamento condicional · ${qtd} jogo(s) · ${custo(qtd, ct)}</button>`
-      : `<button class="btn" onclick="fecharMais()">Montar fechamento clássico · garantia de ${UI.gar === 5 ? 'quina' : 'quadra'}</button>`}
+    <button class="btn" onclick="fecharMais()">Montar fechamento clássico · garantia de ${UI.gar === 5 ? 'quina' : 'quadra'}</button>
     <div class="row" style="margin-top:10px"><button class="lnk" onclick="outroGrupoFech()">🔄 App escolher outro grupo</button></div>
     <details style="margin-top:10px" ${UI.fechAberto ? 'open' : ''} ontoggle="UI.fechAberto=this.open"><summary class="mu">▸ Ajustar na mão (opcional)</summary>
-    <p class="mu" style="margin:8px 0 0">Você não precisa mexer aqui: o app já escolheu o grupo. Se quiser, toque nos números para trocar as dezenas${cond ? ' (o condicional usa de 10 a 12; fora disso o app ajusta ao gerar)' : ' (o clássico usa de 7 a 14)'}.</p>
+    <p class="mu" style="margin:8px 0 0">Você não precisa mexer aqui: o app já escolheu o grupo. Se quiser, toque nos números para trocar as dezenas (o clássico usa de 7 a 14).</p>
     <div class="vol">${Array.from({ length: 60 }, (_, i) => `<button class="${UI.fsel.has(i + 1) ? 'on' : ''}" onclick="togF(${i + 1})">${pad(i + 1)}</button>`).join('')}</div>
     <div class="row sp"><span class="mu"><b style="color:var(--tx)">${n}</b> selecionadas</span><span><button class="lnk" onclick="UI.fsel=new Set();UI.fechManual=true;UI.fechOrigem='grupo limpo por você — o app completa ao gerar';render()">limpar</button> · <button class="lnk" onclick="UI.fechManual=false;setFechModo(UI.fechModo)">voltar ao grupo do app</button></span></div>
     <div class="grid2"><div><label class="f">Sugerir quantas</label><select onchange="UI.fn=+this.value">${[8, 9, 10, 11, 12, 13, 14].map(v => `<option ${v === UI.fn ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
     <div><label class="f">&nbsp;</label><button class="btn sec" onclick="sugerirF()">Sugerir pela líder</button></div></div>
-    ${cond ? '' : `<label class="f">Garantia</label><select onchange="UI.gar=+this.value;render()"><option value="4" ${UI.gar === 4 ? 'selected' : ''}>Quadra (4 acertos)</option><option value="5" ${UI.gar === 5 ? 'selected' : ''}>Quina (5 acertos)</option></select>`}
+    <label class="f">Garantia</label><select onchange="UI.gar=+this.value;render()"><option value="4" ${UI.gar === 4 ? 'selected' : ''}>Quadra (4 acertos)</option><option value="5" ${UI.gar === 5 ? 'selected' : ''}>Quina (5 acertos)</option></select>
     </details>
-    ${cond ? `<label class="f">Quantos jogos gerar (opcional — o padrão já vem escolhido)</label>
-    <input type="range" id="qtdSlider" min="1" max="200" value="${qtd}" oninput="setQtd(this.value)">
-    <div class="row"><input type="number" id="qtdInput" inputmode="numeric" min="1" max="200" value="${qtd}" style="width:90px" oninput="setQtd(this.value)"><span class="mu">jogos · <span id="fechQtdCusto">${custo(qtd, ct)}</span></span></div>
-    ${orcamentoHTML(qtd, ct)}` : ''}`;
+    `;
   } else {
     h += `<p class="mu" style="margin:12px 0 0">Jogos que você fez fora do app (bolão dos amigos, aposta na lotérica). Eles entram nas pastas, no placar e nas suas estatísticas.</p>
     <label class="f">Concurso</label><input type="number" inputmode="numeric" value="${UI.foraC || c}" oninput="UI.foraC=+this.value">
@@ -1100,8 +1095,6 @@ function vAjuda() {
     ${ex('na Virada, um jogo como 05 12 18 21 27 30 (só datas) tende a ter muito mais ganhadores do que 05 18 33 41 49 57.')}
     <p>Com o anti-divisão ligado, cada jogo tem no máximo 3 dezenas de 1 a 31. <b>A chance de ganhar é a mesma</b>; o que melhora é quanto você levaria.</p>`) +
   sec('🧩 Fechamento', `<p>Em vez de espalhar os jogos pelas 60 dezenas, o app escolhe sozinho um <b>grupo maior de dezenas</b> (dezenas do último sorteio + as mais frequentes; você não precisa escolher nada) e monta vários jogos usando <b>só as dezenas desse grupo</b>. Se não gostar do grupo, toque em <b>App escolher outro grupo</b>; ajustar na mão é opcional e fica escondido. Ele só "funciona" se as dezenas sorteadas caírem dentro do grupo — essa é a <b>condição</b>.</p>
-    <p><b>Condicional (por orçamento):</b> grupo automático de 12 dezenas e a quantidade de jogos já vem no padrão (dá para mudar, se quiser). A condição é <b>pelo menos 5 das 6 sorteadas</b> dentro do grupo. Depois de gerar, o app confere <b>todos</b> os sorteios que cumprem a condição e mostra a garantia real do lote.</p>
-    ${ex('grupo de 12 dezenas com 50 jogos: se pelo menos 5 das 6 sorteadas estiverem no grupo, pelo menos um jogo faz quadra. Mas a condição é rara: cerca de 0,08% por concurso (1 em 1.286).')}
     <p><b>Clássico (garantia):</b> grupo automático de 10 dezenas (na mão, de 7 a 14), e a condição é mais difícil: <b>as 6 sorteadas todas dentro do grupo</b>. O app monta poucos jogos mantendo a garantia escolhida, conferida caso a caso antes de mostrar.</p>
     ${ex('com 10 dezenas, jogar todas as combinações custaria 210 jogos. O fechamento clássico com garantia de quadra usa só 3: se as 6 sorteadas estiverem entre as suas 10, pelo menos um jogo faz quadra. A chance dessa condição é de cerca de 0,0004% por concurso (1 em 238.399).')}
     <p>⚠️ O fechamento <b>não aumenta a chance de as dezenas do seu grupo serem sorteadas</b>: qualquer grupo do mesmo tamanho tem a mesma chance. Ele só organiza os jogos para que, se a condição acontecer, os acertos se juntem num jogo só. Garantia condicional não é promessa de prêmio.</p>`) +
