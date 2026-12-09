@@ -113,7 +113,6 @@ a{color:#8ff0c0}
 .honesta{background:rgba(147,179,163,.1);border-radius:12px;padding:10px 12px;margin-top:10px;font-size:13px;color:#cfe3d8}
 .conta{background:rgba(31,174,106,.1);border:1px solid rgba(31,174,106,.35);border-radius:12px;padding:10px 12px;margin-top:10px;font-size:13px;color:#d9f2e4}
 .game.win{background:rgba(255,211,77,.08);border-radius:12px;padding-left:8px;padding-right:8px}
-input[type=range]{padding:0;accent-color:var(--ac)}
 .lnk{background:none;border:0;color:#7fe3b5;font:600 12px system-ui;padding:0}
 .lnk.red{color:#ff9ab5}
 table.t{width:100%;border-collapse:collapse;font-size:13.5px}
@@ -151,7 +150,7 @@ const P4M = PH[4] + PH[5] + PH[6];                                         // ch
 function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('show'); clearTimeout(e._t); e._t = setTimeout(() => e.classList.remove('show'), 2600); }
 
 /* ================= estado ================= */
-const VERSAO = 9; // acompanha o cache do sw.js (megalab-v9)
+const VERSAO = 10; // acompanha o cache do sw.js (megalab-v10)
 const KEY = 'megalab-v2'; // chave de armazenamento: não muda entre versões (senão apaga os dados)
 const IDS = ['aleat', 'padrao', 'quentes', 'recentes', 'atrasados', 'previsao', 'otimiza'];
 const FONTES_N = ['Caixa', 'Comunidade'];
@@ -236,7 +235,7 @@ const STRATS = [
   { id: 'previsao', nome: 'Em volta da previsão', desc: 'Cada jogo usa algumas dezenas da previsão 🔮 (4 por padrão, ajustável em Ajustes) e completa com a beirada e outras + filtros.', filtro: true, w: null, prev: true },
   { id: 'otimiza', nome: 'Cobertura otimizada 4/5', desc: 'Não prevê números: monta o conjunto com busca gulosa + melhoria local, minimizando a sobreposição entre jogos e equilibrando a frequência das dezenas, para cobrir o máximo de combinações distintas de 4 e 5 dezenas. A média esperada continua 0,60 por jogo.', filtro: false, w: null, otim: true }
 ];
-const SN = id => id === 'fech' ? 'Fechamento' : id === 'fora' ? 'Jogos de fora' : (STRATS.find(s => s.id === id) || {}).nome || esc(id);
+const SN = id => id === 'fech' ? '' : id === 'fora' ? 'Jogos de fora' : (STRATS.find(s => s.id === id) || {}).nome || esc(id);
 function amostra(w, k = 6) {
   const a = []; for (let i = 1; i <= 60; i++) a.push([w ? Math.pow(Math.random(), 1 / w[i]) : Math.random(), i]);
   a.sort((x, y) => y[0] - x[0]); return a.slice(0, k).map(x => x[1]).sort((x, y) => x - y);
@@ -261,20 +260,6 @@ function gerar(h, sid, k, excl = [], sc = S.score, anti = false) {
     out.push(g); ks.add(kk);
   }
   return out;
-}
-
-/* ================= fechamento ================= */
-function combos(n, k) { const res = []; (function rec(s, d, m) { if (d === k) { res.push(m); return; } for (let i = s; i <= n - (k - d); i++) rec(i + 1, d + 1, m | (1 << i)); })(0, 0, 0); return res; }
-function pc(x) { x = x - ((x >>> 1) & 0x55555555); x = (x & 0x33333333) + ((x >>> 2) & 0x33333333); return (((x + (x >>> 4)) & 0x0F0F0F0F) * 0x01010101) >>> 24; }
-function fechamento(dz, g) {
-  const N = dz.length, S6 = combos(N, 6), M = S6.length, nb = new Array(M);
-  for (let i = 0; i < M; i++) { const l = []; for (let j = 0; j < M; j++) if (pc(S6[i] & S6[j]) >= g) l.push(j); nb[i] = l; }
-  const gain = nb.map(l => l.length), cov = new Uint8Array(M); let left = M; const ch = [];
-  while (left > 0) {
-    let b = -1, bg = -1; for (let i = 0; i < M; i++) if (gain[i] > bg || (gain[i] === bg && Math.random() < .3)) { bg = gain[i]; b = i; }
-    ch.push(S6[b]); for (const t of nb[b]) if (!cov[t]) { cov[t] = 1; left--; for (const c of nb[t]) gain[c]--; }
-  }
-  return ch.map(m => dz.filter((_, i) => m & (1 << i)));
 }
 
 /* ================= cobertura otimizada 4/5 (v6) ================= */
@@ -308,7 +293,7 @@ function coberturaHTML(jogos) {
   const st = coberturaStats(jogos); if (!st || st.n < 2) return '';
   return `<div class="conta">🎯 <b>Cobertura deste conjunto:</b> ${st.n} jogo(s) · ${int(st.d4)} combinações distintas de 4 dezenas (máx. ${int(st.max4)}) · ${int(st.d5)} de 5 dezenas (máx. ${int(st.max5)}) · cada dezena aparece de ${st.mn} a ${st.mx} vezes · maior sobreposição entre dois jogos: ${st.maxOv} dezena(s).<br><span class="mu">Espalhar os jogos não prevê números, não garante acerto e não muda a média esperada de 0,60 por jogo.</span></div>`;
 }
-// universo: null = 1..60; ou um grupo de dezenas (fechamento condicional)
+// universo: null = 1..60; ou um grupo restrito de dezenas
 function gerarOtimizador(k, excl = [], viz = [], anti = false, h = null, universo = null) {
   const ex = new Set(excl), out = [], tem = new Set(), freq = Array(61).fill(0);
   const c4 = new Map(), c5 = new Map(), masks = [];
@@ -368,32 +353,6 @@ function gerarOtimizador(k, excl = [], viz = [], anti = false, h = null, univers
   return out;
 }
 
-/* ================= fechamento condicional (v6) ================= */
-// Jogos montados só com um grupo G de dezenas. A garantia exibida é calculada
-// por enumeração EXATA de todos os sorteios que cumprem a condição:
-//  - condMin 5: pelo menos 5 das 6 sorteadas dentro do grupo;
-//  - condMin 6: as 6 dentro do grupo (fechamento clássico).
-// Mostra o mínimo real de acertos nesses casos e a fração de casos em cada
-// faixa. Garantia condicional não é promessa de prêmio: a condição em si é rara.
-function garantiaFechamento(jogos, G, condMin = 5) {
-  const fora = []; for (let i = 1; i <= 60; i++) if (!G.includes(i)) fora.push(i);
-  const casos = [];
-  const comb = (arr, r, pre) => { if (!r) { casos.push(pre); return; } for (let i = 0; i <= arr.length - r; i++) comb(arr.slice(i + 1), r - 1, [...pre, arr[i]]); };
-  if (condMin <= 5) { const base = []; const c5 = (arr, r, pre) => { if (!r) { base.push(pre); return; } for (let i = 0; i <= arr.length - r; i++) c5(arr.slice(i + 1), r - 1, [...pre, arr[i]]); }; c5(G, 5, []); for (const t of base) for (const o of fora) casos.push([...t, o]); }
-  comb(G, 6, []);
-  const jm = jogos.map(g => ({ lo: maskLo(g), hi: maskHi(g) }));
-  let min = 6, c3 = 0, c4 = 0, c5 = 0, c6 = 0;
-  for (const d of casos) {
-    const dm = { lo: maskLo(d), hi: maskHi(d) }; let mx = 0;
-    for (const m of jm) { const hh = ovMask(m, dm); if (hh > mx) { mx = hh; if (mx === 6) break; } }
-    if (mx < min) min = mx;
-    if (mx >= 3) c3++; if (mx >= 4) c4++; if (mx >= 5) c5++; if (mx === 6) c6++;
-  }
-  const n = casos.length;
-  return { gar: jogos.length ? min : 0, casos: n, frac3: c3 / n, frac4: c4 / n, frac5: c5 / n, frac6: c6 / n, pCond: n / TOTAL };
-}
-const gerarFechCondicional = (G, k, excl = []) => gerarOtimizador(k, excl, [], false, null, G);
-
 /* ================= chance por orçamento (v6) ================= */
 // Por jogo: total C(60,6)=50.063.860; quadra (exatamente 4) =
 // C(6,4)*C(54,2)/total = 21.465/total; quina (exatamente 5) =
@@ -407,23 +366,6 @@ function orcamentoHTML(k, ct = 1) {
   Chance de pelo menos uma <b>quadra</b> (4 acertos): <b id="orcP4">${fmtChance(chancePeloMenos(P_QUADRA, k))}</b><br>
   Pelo menos uma <b>quina</b> (5): <b id="orcP5">${fmtChance(chancePeloMenos(P_QUINA, k))}</b> · pelo menos uma <b>sena</b> (6): <b id="orcP6">${fmtChance(chancePeloMenos(P_SENA, k))}</b><br>
   <span class="mu">Aproximação 1−(1−p)ⁿ, como se os jogos fossem independentes. Com cobertura otimizada a chance real fica um pouco acima disso; sem garantia de acerto.</span></div>`;
-}
-
-// explicação do fechamento em linguagem simples, com exemplo numérico e os
-// números reais da escolha atual (tamanho do grupo e quantidade de jogos).
-// A chance da condição é exata (contagem de sorteios / TOTAL); a garantia do
-// lote gerado continua sendo só a que garantiaFechamento enumerar depois.
-function fechExplicaHTML(cond, n, qtd, gar) {
-  const pCond = m => (cond ? C(m, 5) * (60 - m) + C(m, 6) : C(m, 6)) / TOTAL;
-  const aviso = `<br>⚠️ <b>O fechamento não aumenta a chance de as dezenas do seu grupo serem sorteadas.</b> Qualquer grupo do mesmo tamanho tem a mesma chance de conter as sorteadas. Ele só organiza os jogos para que, <b>se</b> a condição acontecer, os acertos se juntem num jogo só, em vez de ficarem espalhados.`;
-  if (cond) return `<div class="conta">🧩 <b>O que é o fechamento?</b> Em vez de espalhar os jogos pelas 60 dezenas, o app escolhe sozinho um <b>grupo maior de dezenas</b> (por exemplo, 12 — você não precisa escolher nada) e monta vários jogos usando <b>só as dezenas desse grupo</b>, bem espalhados entre si.
-    <br><b>A condição:</b> ele só "funciona" se as dezenas sorteadas caírem dentro do seu grupo — aqui, se <b>pelo menos 5 das 6 sorteadas</b> estiverem no grupo.
-    <br>💬 <b>Exemplo com números:</b> grupo de <b>12 dezenas</b> com <b>50 jogos</b> → se pelo menos 5 das 6 sorteadas estiverem no grupo, pelo menos um jogo faz <b>quadra</b> (4 acertos ou mais). Mas essa condição é <b>rara</b>: a chance dela é de <b>${fmtChance(pCond(12))} por concurso</b> — ou seja, em média acontece 1 vez a cada 1.286 concursos. Nos outros ~99,92% dos concursos a garantia não vale (pode até sair quadra por sorte, mas sem garantia nenhuma).
-    <br><b>No grupo atual:</b> grupo de <b>${n} dezena(s)</b> e <b><span id="fechExQtd">${qtd}</span> jogo(s)</b>${n >= 10 && n <= 12 ? ` → a chance da condição (5 ou mais das 6 no grupo) é de <b>${fmtChance(pCond(n))} por concurso</b>.` : ' (ao gerar, o app ajusta o grupo para 10 a 12 dezenas sozinho).'} A garantia real do seu lote o app só mostra <b>depois de gerar</b>, conferindo todos os casos um a um e escrevendo o resultado no lote — com poucos jogos, pode não garantir quadra.${aviso}</div>`;
-  return `<div class="conta">🧩 <b>O que é o fechamento?</b> Em vez de espalhar os jogos pelas 60 dezenas, o app escolhe sozinho um <b>grupo maior de dezenas</b> (por exemplo, 10 — você não precisa escolher nada) e monta poucos jogos usando <b>só as dezenas desse grupo</b>.
-    <br><b>A condição:</b> ele só "funciona" se as dezenas sorteadas caírem dentro do seu grupo — aqui, se <b>as 6 sorteadas estiverem todas no grupo</b>. É a condição mais difícil dos dois tipos.
-    <br>💬 <b>Exemplo com números:</b> grupo de <b>10 dezenas</b> com garantia de <b>quadra</b> → o app monta só <b>3 jogos</b> (jogar todas as combinações do grupo custaria 210). Se as 6 sorteadas estiverem entre as suas 10, pelo menos um jogo faz <b>quadra</b> (4 acertos ou mais). Mas essa condição é <b>raríssima</b>: a chance dela é de <b>${fmtChance(pCond(10))} por concurso</b>. Fora dela, a garantia não vale (pode até sair quadra por sorte, mas sem garantia nenhuma).
-    <br><b>No grupo atual:</b> grupo de <b>${n} dezena(s)</b> e garantia de <b>${gar === 5 ? 'quina (5 acertos)' : 'quadra (4 acertos)'}</b>${n >= 7 ? ` → a chance da condição (as 6 no grupo) é de <b>${fmtChance(pCond(n))} por concurso</b>.` : ' (ao gerar, o app completa o grupo sozinho).'} Quantos jogos o app monta depende do grupo e da garantia (quina pede bem mais jogos que quadra); ele confere a garantia caso a caso antes de mostrar o lote.${aviso}</div>`;
 }
 
 /* ================= placar das estratégias ================= */
@@ -744,71 +686,6 @@ function gerarMais() {
 function confirmarLote(rid, lid) { const [, l] = findL(rid, lid); l.jogos.forEach(j => { if (j.st === 'novo') j.sel = true; }); guardar(rid, lid, 'salvo'); }
 // guardar o lote fechado inteiro como rascunho, sem precisar abrir a pasta nem listar os jogos
 function rascunhoLote(rid, lid) { const [, l] = findL(rid, lid); l.jogos.forEach(j => { if (j.st === 'novo') j.sel = true; }); guardar(rid, lid, 'rasc'); }
-// o app faz sozinho: o grupo do fechamento nasce escolhido pelo app
-// (dezenas do último sorteio + as mais frequentes do histórico); ajustar na
-// mão é opcional e fica escondido. Gerar é um toque, sem escolher nada.
-const FECH_ORIGEM_AUTO = 'dezenas do último sorteio + as mais frequentes do histórico';
-function fechPadrao(n) {
-  const h = hist(), ult = S.draws.at(-1) ? S.draws.at(-1).n.slice() : [];
-  const resto = Array.from({ length: 60 }, (_, i) => i + 1).filter(x => !ult.includes(x)).sort((a, b) => h.cnt[b] - h.cnt[a] || a - b);
-  return new Set([...ult, ...resto.slice(0, Math.max(0, n - ult.length))]);
-}
-function outroGrupoFech() {
-  // novo grupo sorteado pelo app, com peso pela frequência histórica
-  const cond = UI.fechModo !== 'classico', alvo = cond ? 12 : 10, h = hist();
-  const atual = UI.fsel ? [...UI.fsel].sort((a, b) => a - b).join('-') : '';
-  let g = new Set();
-  for (let tent = 0; tent < 20; tent++) {
-    g = new Set();
-    while (g.size < alvo) {
-      let tot = 0; for (let x = 1; x <= 60; x++) if (!g.has(x)) tot += h.cnt[x] + 10;
-      let r = Math.random() * tot;
-      for (let x = 1; x <= 60; x++) { if (g.has(x)) continue; r -= h.cnt[x] + 10; if (r <= 0) { g.add(x); break; } }
-    }
-    if ([...g].sort((a, b) => a - b).join('-') !== atual) break;
-  }
-  UI.fsel = g; UI.fechManual = false; UI.fechOrigem = 'grupo sorteado pelo app, com peso pela frequência das dezenas no histórico'; render();
-}
-function setFechModo(m) {
-  UI.fechModo = m;
-  if (!UI.fechManual) { UI.fsel = fechPadrao(m === 'classico' ? 10 : 12); UI.fechOrigem = FECH_ORIGEM_AUTO; }
-  render();
-}
-// garante um grupo válido para gerar num toque só: se o grupo estiver vazio,
-// curto ou (no condicional) grande demais, o app completa/ajusta sozinho
-function garanteGrupoFech(cond) {
-  let dz = UI.fsel ? [...UI.fsel] : [], mudou = false;
-  if (cond && dz.length > 12) {
-    const h = hist(), ult = new Set(S.draws.at(-1) ? S.draws.at(-1).n : []);
-    dz.sort((a, b) => (ult.has(b) - ult.has(a)) || h.cnt[b] - h.cnt[a] || a - b); dz = dz.slice(0, 12); mudou = true;
-  }
-  if ((cond && dz.length < 10) || (!cond && dz.length < 7)) {
-    const alvo = cond ? 12 : 10;
-    for (const x of fechPadrao(alvo)) { if (dz.length >= alvo) break; if (!dz.includes(x)) { dz.push(x); mudou = true; } }
-  }
-  dz.sort((a, b) => a - b);
-  if (mudou) { UI.fsel = new Set(dz); UI.fechManual = false; UI.fechOrigem = 'grupo completado/ajustado automaticamente pelo app'; }
-  return dz;
-}
-function sugerirF() { const N = UI.fn || 10, st = STRATS.find(s => s.id === lider()); let w = null; if (st.w) w = st.w(hist()); UI.fsel = new Set(amostra(w, N)); UI.fechManual = true; UI.fechOrigem = 'grupo sugerido pela estratégia líder, a seu pedido'; render(); }
-function fecharMais() {
-  const dz = garanteGrupoFech(false);
-  const g = UI.gar || 4, r = garanteRodada(), gs = fechamento(dz, g);
-  // garantia só é exibida depois de verificada por enumeração exata dos casos condicionais
-  const v = garantiaFechamento(gs, dz, 6);
-  const loteF = novoLoteObj('fech', gs, `Fechamento clássico de ${dz.length} dezenas (${dz.map(pad).join(' ')}). Garantia verificada por enumeração dos ${int(v.casos)} sorteios com as 6 dentro do grupo: pelo menos um jogo faz ${v.gar}+ acertos (quadra ou mais em ${pct(v.frac4)} desses casos, quina ou mais em ${pct(v.frac5)}). A condição em si tem chance de ${fmtChance(v.pCond)} por concurso — garantia condicional, não promessa de prêmio.`);
-  r.lotes.push(loteF); save(); render(); rolaParaLote(loteF.id); toast(`📁 Fechamento em lote fechado: ${gs.length} jogos (o completo teria ${int(C(dz.length, 6))}), garantia verificada de ${v.gar}+ se as 6 caírem no grupo`);
-}
-function fecharCondMais() {
-  const dz = garanteGrupoFech(true);
-  const k = Math.max(1, Math.min(200, +UI.qtd || S.cfg.jogos)), r = garanteRodada();
-  const usados = r.lotes.flatMap(l => l.jogos.map(j => key(j.g)));
-  const gs = gerarFechCondicional(dz, k, usados);
-  if (!gs.length) return toast('Não há mais jogos diferentes para gerar neste concurso');
-  const v = garantiaFechamento(gs, dz, 5);
-  const loteC = novoLoteObj('fech', gs, `Fechamento condicional de ${dz.length} dezenas (${dz.map(pad).join(' ')}) com ${gs.length} jogo(s). Verificado por enumeração exata dos ${int(v.casos)} sorteios com pelo menos 5 das 6 dentro do grupo: pelo menos um jogo faz ${v.gar}+ acertos nesses casos (quadra ou mais em ${pct(v.frac4)}, quina ou mais em ${pct(v.frac5)}, sena em ${pctFina(v.frac6)}). A condição em si tem chance de ${fmtChance(v.pCond)} por concurso — garantia condicional, não promessa de prêmio.`);
-  r.lotes.push(loteC); save(); render(); rolaParaLote(loteC.id); toast(`📁 Fechamento condicional em lote fechado: garantia verificada de ${v.gar}+ se 5 ou mais caírem no grupo`);
-}
 function addFora(st) {
   const linhas = ($('#foraTxt')?.value || '').split(/\n/).map(l => l.trim()).filter(Boolean), gs = []; let ruins = 0;
   for (const l of linhas) { const ns = [...new Set((l.match(/\d+/g) || []).map(Number).filter(n => n >= 1 && n <= 60))]; if (ns.length === 6) gs.push(ns.sort((a, b) => a - b)); else ruins++; }
@@ -885,7 +762,7 @@ function contaHonesta(n, V) {
   const E = PH[4] * med(4) + PH[5] * med(5) + PH[6] * sena;
   return { E, ret: S.cfg.preco ? E / S.cfg.preco : 0, p: 1 - Math.pow(1 - P4M, n) };
 }
-const honestaHTML = (n, V, fech) => { if (!n) return ''; const h = contaHonesta(n, V); return `<div class="honesta">🧮 <b>Conta honesta:</b> com ${n} jogo(s), a chance de pelo menos uma quadra é de ~1 em ${int(1 / h.p)}${fech ? ' (no fechamento os jogos se parecem, então é aproximado)' : ''}. Em média, cada ${brl(S.cfg.preco)} apostado volta ~${brl(h.E)} em prêmios (${pct(h.ret)}).</div>`; };
+const honestaHTML = (n, V) => { if (!n) return ''; const h = contaHonesta(n, V); return `<div class="honesta">🧮 <b>Conta honesta:</b> com ${n} jogo(s), a chance de pelo menos uma quadra é de ~1 em ${int(1 / h.p)}. Em média, cada ${brl(S.cfg.preco)} apostado volta ~${brl(h.E)} em prêmios (${pct(h.ret)}).</div>`; };
 
 /* ================= teste com o passado ================= */
 async function backtest(K, k, auto) {
@@ -913,7 +790,7 @@ function calibrar() {
 }
 
 /* ================= interface ================= */
-const UI = { op: {}, sim: {}, teim: {}, aberto: {}, tab: 'jogar', modo: 'mega', sub: 'gerar', sel: new Set(), fsel: null, fechManual: false, fechOrigem: '', fechAberto: false, fn: 10, gar: 4, fechModo: 'cond', ultimo: null, numJ: 'todos', bt: null };
+const UI = { op: {}, sim: {}, teim: {}, aberto: {}, tab: 'jogar', modo: 'mega', sub: 'gerar', sel: new Set(), ultimo: null, numJ: 'todos', bt: null };
 const ICONS = {
   jogar: '<path d="M12 3l2.6 5.6 6.1.6-4.6 4.1 1.3 6-5.4-3.1-5.4 3.1 1.3-6L3.3 9.2l6.1-.6z"/>',
   salvos: '<path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/>',
@@ -941,17 +818,14 @@ function setQtd(v) {
   UI.qtd = +v; const k = Math.min(200, Math.max(1, Math.trunc(+v) || 1));
   const set = (id, t) => { const e = document.getElementById(id); if (e) e.textContent = t; };
   set('gbtn', `Gerar ${k} jogo(s) · ${custo(k, S.cfg.cotas)}`);
-  set('fechCondBtn', `Gerar fechamento condicional · ${k} jogo(s) · ${custo(k, S.cfg.cotas)}`);
-  set('fechExQtd', k); set('fechQtdCusto', custo(k, S.cfg.cotas));
   set('orcN', k); set('orcCusto', custo(k, S.cfg.cotas));
   set('orcP4', fmtChance(chancePeloMenos(P_QUADRA, k)));
   set('orcP5', fmtChance(chancePeloMenos(P_QUINA, k)));
   set('orcP6', fmtChance(chancePeloMenos(P_SENA, k)));
-  const sl = document.getElementById('qtdSlider'), inp = document.getElementById('qtdInput');
-  if (sl && document.activeElement !== sl) sl.value = k;
+  const inp = document.getElementById('qtdInput');
   if (inp && document.activeElement !== inp) inp.value = k;
+  document.querySelectorAll('#qtdRapido button').forEach(b => b.classList.toggle('on', +b.dataset.qtd === k));
 }
-function togF(n) { if (!UI.fsel) UI.fsel = fechPadrao(UI.fechModo === 'classico' ? 10 : 12); if (UI.fsel.has(n)) UI.fsel.delete(n); else if (UI.fsel.size < 14) UI.fsel.add(n); else return toast('Máximo de 14 dezenas'); UI.fechManual = true; UI.fechOrigem = 'grupo ajustado na mão por você'; render(); }
 const acertoTxt = h => h + ' acerto' + (h === 1 ? '' : 's');
 // conferência com premiadas na frente: do maior para o menor acerto, mantendo o número original do jogo
 const ordenaPremiadas = (gs, res) => gs.map((g, i) => [g, i]).sort((a, b) => res ? hitsOf(b[0], res) - hitsOf(a[0], res) || a[1] - b[1] : a[1] - b[1]);
@@ -971,33 +845,16 @@ function vJogar() {
     <div class="note" style="margin-top:8px">Na Virada o prêmio principal <b>não acumula</b>: se ninguém fizer a sena, ele vai para quem fez a quina. Como muita gente joga só nesse dia, o <b>anti-divisão</b> vem ligado.${S.prox && S.prox.vir ? `<br>Acumulado para a Virada até agora: <b>${brl(S.prox.vir)}</b>.` : ''}${S.virF !== 'api' ? '<br>Quando a Caixa marcar o sorteio de 31/12, o app troca a estimativa pelo número oficial sozinho.' : ''}</div>`;
   else h += `${S.prox && S.prox.c === c && (S.prox.d || S.prox.est) ? `<p style="margin:6px 0 0">📅 ${S.prox.d ? `Sorteio em <b>${esc(S.prox.d)}</b>` : ''}${S.prox.est ? ` · estimativa <b>${brl(S.prox.est)}</b>` : ''}</p>` : ''}<p class="mu" style="margin:6px 0 0">Estratégia escolhida automaticamente: a que lidera o ranking.</p>`;
   if (S.cfg.limite > 0) { const gm = gastoMes(), fr = gm / S.cfg.limite; h += `<div style="margin-top:12px"><div class="row sp"><span class="mu">💰 Gasto este mês</span><span class="${fr > 1 ? 'neg' : ''}" style="font-size:13px"><b>${brl(gm)}</b> de ${brl(S.cfg.limite)}</span></div><div class="bar" style="margin-top:6px"><i class="${fr > 1 ? 'over' : 'lim'}" style="width:${Math.min(100, fr * 100)}%"></i></div></div>`; }
-  h += `<div class="seg" style="margin-top:12px"><button class="${UI.sub === 'gerar' ? 'on' : ''}" onclick="UI.sub='gerar';render()">Gerar</button><button class="${UI.sub === 'fech' ? 'on' : ''}" onclick="UI.sub='fech';render()">Fechamento</button><button class="${UI.sub === 'fora' ? 'on' : ''}" onclick="UI.sub='fora';render()">De fora</button></div>`;
+  h += `<div class="seg" style="margin-top:12px"><button class="${UI.sub === 'gerar' ? 'on' : ''}" onclick="UI.sub='gerar';render()">Gerar</button><button class="${UI.sub === 'fora' ? 'on' : ''}" onclick="UI.sub='fora';render()">De fora</button></div>`;
   h += `<div class="grid2"><div><label class="f">Bolão: nº de cotas</label><input type="number" inputmode="numeric" min="1" max="100" value="${ct}" onchange="S.cfg.cotas=Math.min(100,Math.max(1,+this.value|0));save();render()"></div>
     <div><label class="f">${ct > 1 ? 'Cada cota paga' : 'Preço por jogo'}</label><input disabled value="${ct > 1 ? '1/' + ct + ' do total' : brl(S.cfg.preco)}"></div></div>`;
   if (UI.sub === 'gerar') {
     h += `<label class="switch"><span>Anti-divisão <span class="mu">(no máx. 3 dezenas de 1 a 31)</span></span><input type="checkbox" ${anti ? 'checked' : ''} onchange="S.cfg['${V ? 'antiV' : 'antiN'}']=this.checked?1:0;save()"></label>
     <label class="f">Quantos jogos gerar</label>
-    <input type="range" id="qtdSlider" min="1" max="200" value="${qtd}" oninput="setQtd(this.value)">
+    <div class="seg" id="qtdRapido">${[10, 50, 100, 200].map(v => `<button class="${qtd === v ? 'on' : ''}" data-qtd="${v}" onclick="setQtd(${v})">${v}</button>`).join('')}</div>
     <div class="row" style="flex-wrap:nowrap"><input type="number" id="qtdInput" inputmode="numeric" min="1" max="200" value="${qtd}" style="width:90px" oninput="setQtd(this.value)">
     <button class="btn" id="gbtn" onclick="gerarMais()">Gerar ${qtd} jogo(s) · ${custo(qtd, ct)}</button></div>
     ${orcamentoHTML(qtd, ct)}`;
-  } else if (UI.sub === 'fech') {
-    const cond = false; UI.fechModo = 'classico';
-    if (!UI.fsel) { UI.fsel = fechPadrao(10); UI.fechManual = false; UI.fechOrigem = FECH_ORIGEM_AUTO; }
-    const n = UI.fsel.size, grupo = [...UI.fsel].sort((a, b) => a - b);
-    h += `    ${fechExplicaHTML(cond, n, qtd, UI.gar || 4)}
-    <p style="margin:12px 0 8px"><span class="mu">${UI.fechManual ? 'Grupo atual:' : 'Grupo que o app escolheu para você:'}</span><br><b>${grupo.length ? grupo.map(pad).join(' ') : '(vazio — o app completa ao gerar)'}</b>${UI.fechOrigem ? `<br><span class="mu">${esc(UI.fechOrigem)}</span>` : ''}</p>
-    <button class="btn" onclick="fecharMais()">Montar fechamento clássico · garantia de ${UI.gar === 5 ? 'quina' : 'quadra'}</button>
-    <div class="row" style="margin-top:10px"><button class="lnk" onclick="outroGrupoFech()">🔄 App escolher outro grupo</button></div>
-    <details style="margin-top:10px" ${UI.fechAberto ? 'open' : ''} ontoggle="UI.fechAberto=this.open"><summary class="mu">▸ Ajustar na mão (opcional)</summary>
-    <p class="mu" style="margin:8px 0 0">Você não precisa mexer aqui: o app já escolheu o grupo. Se quiser, toque nos números para trocar as dezenas (o clássico usa de 7 a 14).</p>
-    <div class="vol">${Array.from({ length: 60 }, (_, i) => `<button class="${UI.fsel.has(i + 1) ? 'on' : ''}" onclick="togF(${i + 1})">${pad(i + 1)}</button>`).join('')}</div>
-    <div class="row sp"><span class="mu"><b style="color:var(--tx)">${n}</b> selecionadas</span><span><button class="lnk" onclick="UI.fsel=new Set();UI.fechManual=true;UI.fechOrigem='grupo limpo por você — o app completa ao gerar';render()">limpar</button> · <button class="lnk" onclick="UI.fechManual=false;setFechModo(UI.fechModo)">voltar ao grupo do app</button></span></div>
-    <div class="grid2"><div><label class="f">Sugerir quantas</label><select onchange="UI.fn=+this.value">${[8, 9, 10, 11, 12, 13, 14].map(v => `<option ${v === UI.fn ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
-    <div><label class="f">&nbsp;</label><button class="btn sec" onclick="sugerirF()">Sugerir pela líder</button></div></div>
-    <label class="f">Garantia</label><select onchange="UI.gar=+this.value;render()"><option value="4" ${UI.gar === 4 ? 'selected' : ''}>Quadra (4 acertos)</option><option value="5" ${UI.gar === 5 ? 'selected' : ''}>Quina (5 acertos)</option></select>
-    </details>
-    `;
   } else {
     h += `<p class="mu" style="margin:12px 0 0">Jogos que você fez fora do app (bolão dos amigos, aposta na lotérica). Eles entram nas pastas, no placar e nas suas estatísticas.</p>
     <label class="f">Concurso</label><input type="number" inputmode="numeric" value="${UI.foraC || c}" oninput="UI.foraC=+this.value">
@@ -1009,11 +866,11 @@ function vJogar() {
   for (const l of novos) {
     const js = l.jogos.map((j, i) => [j, i]).filter(([j]) => j.st === 'novo'), nSel = js.filter(([j]) => j.sel).length, N = UI.teim[l.id] || 1, aberto = !!UI.aberto[l.id];
     const quando = new Date(l.ts).toLocaleDateString('pt-BR') + ' às ' + new Date(l.ts).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-    const tipo = l.strat === 'fech' ? '🧩 Fechamento' : SN(l.strat);
-    h += `<div class="lote" id="lote-${l.id}"><div class="row" style="gap:12px;flex-wrap:nowrap"><span class="fic">📁</span><span><b>Lote fechado · ${js.length} jogo(s)</b><br><span class="mu">${quando} · ${tipo}</span></span></div>
-      ${l.info ? `<div class="conta">${esc(l.info)}</div>` : ''}
+    const tipo = SN(l.strat);
+    h += `<div class="lote" id="lote-${l.id}"><div class="row" style="gap:12px;flex-wrap:nowrap"><span class="fic">📁</span><span><b>Lote fechado · ${js.length} jogo(s)</b><br><span class="mu">${quando}${tipo ? ' · ' + tipo : ''}</span></span></div>
+      ${l.info && l.strat !== 'fech' ? `<div class="conta">${esc(l.info)}</div>` : ''}
       ${l.strat === 'otimiza' || l.strat === 'fech' ? coberturaHTML(js.map(([j]) => j.g)) : ''}
-      ${honestaHTML(aberto ? nSel : js.length, r.virada, l.strat === 'fech')}
+      ${honestaHTML(aberto ? nSel : js.length, r.virada)}
       ${!r.virada ? `<label class="f">🔁 Teimosinha (repetir nos próximos concursos)</label><select onchange="UI.teim[${l.id}]=+this.value;render()">${[1, 2, 4, 8, 12].map(v => `<option value="${v}" ${v === N ? 'selected' : ''}>${v === 1 ? 'Só este concurso' : v + ' concursos (' + r.c + ' a ' + (r.c + v - 1) + ')'}</option>`).join('')}</select>` : ''}
       <div class="grid2" style="margin-top:10px"><button class="btn" onclick="confirmarLote(${r.id},${l.id})">Confirmar lote · ${custo(js.length * N, ct)}</button><button class="btn sec" onclick="UI.aberto[${l.id}]=!UI.aberto[${l.id}];render()">${aberto ? 'Fechar pasta' : 'Abrir e ver'}</button></div>
       <button class="btn sec" style="margin-top:8px" onclick="rascunhoLote(${r.id},${l.id})">Guardar lote como rascunho (${js.length})</button>
@@ -1095,10 +952,6 @@ function vAjuda() {
   sec('🛡️ Anti-divisão', `<p>Muita gente joga datas de aniversário, então os números de 1 a 31 são os mais escolhidos. Se você ganhar com um jogo cheio de datas, vai dividir o prêmio com mais gente.</p>
     ${ex('na Virada, um jogo como 05 12 18 21 27 30 (só datas) tende a ter muito mais ganhadores do que 05 18 33 41 49 57.')}
     <p>Com o anti-divisão ligado, cada jogo tem no máximo 3 dezenas de 1 a 31. <b>A chance de ganhar é a mesma</b>; o que melhora é quanto você levaria.</p>`) +
-  sec('🧩 Fechamento', `<p>Em vez de espalhar os jogos pelas 60 dezenas, o app escolhe sozinho um <b>grupo maior de dezenas</b> (dezenas do último sorteio + as mais frequentes; você não precisa escolher nada) e monta vários jogos usando <b>só as dezenas desse grupo</b>. Se não gostar do grupo, toque em <b>App escolher outro grupo</b>; ajustar na mão é opcional e fica escondido. Ele só "funciona" se as dezenas sorteadas caírem dentro do grupo — essa é a <b>condição</b>.</p>
-    <p><b>Clássico (garantia):</b> grupo automático de 10 dezenas (na mão, de 7 a 14), e a condição é mais difícil: <b>as 6 sorteadas todas dentro do grupo</b>. O app monta poucos jogos mantendo a garantia escolhida, conferida caso a caso antes de mostrar.</p>
-    ${ex('com 10 dezenas, jogar todas as combinações custaria 210 jogos. O fechamento clássico com garantia de quadra usa só 3: se as 6 sorteadas estiverem entre as suas 10, pelo menos um jogo faz quadra. A chance dessa condição é de cerca de 0,0004% por concurso (1 em 238.399).')}
-    <p>⚠️ O fechamento <b>não aumenta a chance de as dezenas do seu grupo serem sorteadas</b>: qualquer grupo do mesmo tamanho tem a mesma chance. Ele só organiza os jogos para que, se a condição acontecer, os acertos se juntem num jogo só. Garantia condicional não é promessa de prêmio.</p>`) +
   sec('👥 Bolão', `<p>Informe as cotas antes de gerar ou salvar. O app mostra o valor por cota, e o placar e as estatísticas contam só a <b>sua parte</b> do custo e do prêmio.</p>
     ${ex('bolão de 10 jogos (R$ 60) com 5 cotas: você paga R$ 12. Se sair uma quadra de R$ 730, a sua parte é R$ 146.')}`) +
   sec('🔁 Teimosinha', `<p>Repete os mesmos jogos por vários concursos seguidos, como na Caixa. Ao salvar, escolha 2, 4, 8 ou 12 concursos.</p>
@@ -1107,13 +960,13 @@ function vAjuda() {
   sec('💰 Limite de gasto', `<p>Em Ajustes você define quanto quer gastar por mês. A tela de jogar mostra uma barra com o gasto do mês, e o app avisa antes de você salvar algo que passe do limite.</p>`) +
   sec('🧮 A conta honesta', `<p>Ao gerar, o app mostra duas contas:</p><ul><li>a chance de fazer <b>pelo menos uma quadra</b> com aqueles jogos;</li><li>quanto, <b>em média</b>, volta em prêmios para cada aposta, usando os valores reais dos últimos concursos.</li></ul>
     ${ex('com 3 jogos, a chance de pelo menos uma quadra é ~1 em 765. E cada R$ 6 apostado volta, em média, perto de R$ 2 em prêmios.')}
-    <p>Na tela de gerar, o <b>painel de orçamento</b> mostra, para a quantidade escolhida no controle deslizante (1 a 200 jogos), o custo e a chance de pelo menos uma quadra, uma quina e uma sena — aproximação 1−(1−p)ⁿ, como se os jogos fossem independentes.</p>
+    <p>Na tela de gerar, o <b>painel de orçamento</b> mostra, para a quantidade escolhida nos botões rápidos ou no campo numérico (1 a 200 jogos), o custo e a chance de pelo menos uma quadra, uma quina e uma sena — aproximação 1−(1−p)ⁿ, como se os jogos fossem independentes.</p>
     <p>Na média, a loteria sempre devolve menos do que recebe. A conta é para você decidir de olhos abertos.</p>`) +
   sec('✨ Mega da Virada', `<p>É um concurso da Mega com número próprio, em 31/12. O prêmio principal <b>não acumula</b>: sem sena, vai para quem fez a quina.</p>
     <p>O app estima o número do concurso pelo ritmo de sorteios e, quando a Caixa marca o sorteio de 31/12, troca pelo número oficial sozinho. Você também pode digitar.</p>
     <p>Os jogos usam o histórico da Mega normal (a Virada sozinha tem poucos concursos para estatística). Teimosinha não vale para a Virada.</p>`) +
   sec('📁 Pastas, rascunhos e simulação', `<p>Cada vez que você salva, nasce uma <b>pasta</b> com o concurso, a data e a hora.</p>
-    <ul><li>🏆 na capa: seus jogos salvos ganharam.</li><li>💡 na capa: os rascunhos teriam ganhado.</li><li>🔁 teimosinha · 👥 bolão · 🧩 fechamento · ✍️ de fora.</li></ul>
+    <ul><li>🏆 na capa: seus jogos salvos ganharam.</li><li>💡 na capa: os rascunhos teriam ganhado.</li><li>🔁 teimosinha · 👥 bolão · ✍️ de fora.</li></ul>
     <p><b>Simular no passado:</b> dentro da pasta, o app confere aqueles jogos com sorteios antigos, usando o prêmio real de cada um.</p>
     <p>É curiosidade: ter ido bem no passado não aumenta a chance no próximo.</p>`) +
   sec('🌐 Resultados automáticos e diagnóstico', `<p>Quando você abre o app, ele pergunta "qual foi o último sorteio?" primeiro para a <b>Caixa</b> e, se ela não responder, para a <b>API da comunidade</b>. Junto vêm os valores reais de quadra, quina e sena, a data do próximo sorteio e a estimativa do prêmio.</p>
@@ -1142,10 +995,10 @@ function vSalvos() {
   return h + list.map(({ r, l, sv, rs, ganho, teria }) => {
     const d = new Date(l.ts), quando = d.toLocaleDateString('pt-BR') + ' às ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }), ct = l.cotas || 1, preco = l.preco || S.cfg.preco;
     const st = !r.res ? `<span class="pill">aguardando</span>` : ganho ? `<span class="pill ok">🏆 ${brl(ganho / ct)}</span>` : teria ? `<span class="pill wn">💡 ${brl(teria)}</span>` : `<span class="pill">sem prêmio</span>`;
-    const tags = [l.teim && l.teim.n > 1 ? `🔁 ${l.teim.i}/${l.teim.n}` : '', ct > 1 ? `👥 ${ct} cotas` : '', l.strat === 'fech' ? '🧩 fechamento' : '', l.strat === 'fora' ? '✍️ de fora' : '', l.prev ? '🔮 previsão' : ''].filter(Boolean).join(' · ');
+    const tags = [l.teim && l.teim.n > 1 ? `🔁 ${l.teim.i}/${l.teim.n}` : '', ct > 1 ? `👥 ${ct} cotas` : '', l.strat === 'fora' ? '✍️ de fora' : '', l.prev ? '🔮 previsão' : ''].filter(Boolean).join(' · ');
     const jogo = (g, lbl) => { const ht = r.res ? hitsOf(g, r.res) : 0, p = prizeR(r.c, ht); return `<div class="game ${r.res && ht >= 4 ? 'win' : ''}"><div class="lbl"><span>${lbl}</span>${r.res ? (ht >= 4 ? `<span class="pill ok">🏆 ${acertoTxt(ht)}${p ? ' · ' + brl(p) : ''}</span>` : `<span><b>${ht}</b> acerto${ht === 1 ? '' : 's'}</span>`) : ''}</div>${balls(g, r.res)}</div>`; };
     return `<details class="card folder ${ganho ? 'win' : teria ? 'maybe' : ''}" ${UI.op[l.id] ? 'open' : ''} ontoggle="UI.op[${l.id}]=this.open"><summary class="row sp"><span class="row" style="gap:12px;flex-wrap:nowrap"><span class="fic">${ganho ? '🏆' : teria ? '💡' : r.virada ? '✨' : '📁'}</span><span><b>${r.virada ? 'Virada · ' : ''}Concurso ${r.c}</b> <span class="mu">· ${sv.length + rs.length} jogos</span><br><span class="mu">${quando}${tags ? '<br>' + tags : ''}</span></span></span>${st}</summary>
-      <div style="margin-top:10px">${l.info ? `<p class="mu" style="margin-top:0">${esc(l.info)}</p>` : ''}${r.res ? `<h3 style="margin-top:0">Sorteadas</h3>${balls(r.res)}` : ''}
+      <div style="margin-top:10px">${l.info && l.strat !== 'fech' ? `<p class="mu" style="margin-top:0">${esc(l.info)}</p>` : ''}${r.res ? `<h3 style="margin-top:0">Sorteadas</h3>${balls(r.res)}` : ''}
       ${sv.length ? `<h3>Para apostar (${sv.length} · ${brl(sv.length * preco)}${ct > 1 ? ' · ' + brl(sv.length * preco / ct) + '/cota' : ''})${r.res ? ' · premiadas na frente' : ''}</h3>${r.res && ganho && ct > 1 ? `<div class="note" style="margin:0 0 6px">Prêmio do bolão ${brl(ganho)} · <b>${brl(ganho / ct)} por cota</b></div>` : ''}${ordenaPremiadas(sv, r.res).map(([g, i]) => jogo(g, 'Jogo ' + (i + 1))).join('')}` : ''}
       ${rs.length ? `<h3>Rascunhos (${rs.length})</h3>${r.res && teria ? `<div class="note" style="margin:0 0 6px;color:var(--warn)">💡 Se tivesse apostado estes rascunhos, você poderia ter ganho <b>${brl(teria)}</b>.</div>` : r.res ? `<p class="mu" style="margin:0">Os rascunhos não teriam dado prêmio.</p>` : ''}${ordenaPremiadas(rs, r.res).map(([g, i]) => jogo(g, 'Rascunho ' + (i + 1))).join('')}` : ''}
       <div class="grid2" style="margin-top:12px"><button class="btn sec sm" onclick="copiar(textoPasta(${r.id},${l.id}))">Copiar texto</button><button class="btn sm" onclick="compartilhar(${r.id},${l.id})">Compartilhar</button></div>
@@ -1274,7 +1127,7 @@ function vRanking() {
       ${S.bt.auto ? '' : `<div style="margin-top:12px"><button class="btn sec" onclick="usarBT()">Usar como ponto de partida do ranking</button></div>`}`;
   }
   return h + `</div>` + coberturaBacktestHTML() + `<div class="card"><h2>As estratégias</h2>${STRATS.map(s => `<p style="margin:8px 0"><b>${s.nome}</b><br><span class="mu">${s.desc}</span></p>`).join('')}
-    <p style="margin:8px 0"><b>Fechamento e jogos de fora</b><br><span class="mu">Não entram no ranking: são escolhas suas, não estratégias.</span></p></div>`;
+    <p style="margin:8px 0"><b>Jogos de fora</b><br><span class="mu">Não entram no ranking: são escolhas suas, não estratégias.</span></p></div>`;
 }
 function coberturaBacktestHTML() {
   const base = S.draws.length ? `Base: ${int(S.draws.length)} concursos carregados no app (buscados da API ou importados), do #${S.draws[0].c} ao #${S.draws.at(-1).c}.` : 'Sem base de resultados carregada ainda: baixe o histórico ou importe a planilha em Ajustes.';
