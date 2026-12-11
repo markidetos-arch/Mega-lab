@@ -150,7 +150,7 @@ const P4M = PH[4] + PH[5] + PH[6];                                         // ch
 function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('show'); clearTimeout(e._t); e._t = setTimeout(() => e.classList.remove('show'), 2600); }
 
 /* ================= estado ================= */
-const VERSAO = 11; // acompanha o cache do sw.js (megalab-v11)
+const VERSAO = 12; // acompanha o cache do sw.js (megalab-v12)
 const KEY = 'megalab-v2'; // chave de armazenamento: não muda entre versões (senão apaga os dados)
 const IDS = ['aleat', 'padrao', 'quentes', 'recentes', 'atrasados', 'previsao', 'otimiza'];
 const FONTES_N = ['Caixa', 'Comunidade'];
@@ -262,22 +262,36 @@ function gerar(h, sid, k, excl = [], sc = S.score, anti = false) {
   if (sid === 'otimiza') return gerarOtimizador(k, excl, [], anti, h);
   const st = STRATS.find(s => s.id === sid), w = st.w ? st.w(h) : null, R = st.filtro ? h.ranges() : null, P = st.prev ? consenso(h, sc) : null, ex = new Set(excl);
   const out = [], ks = new Set(), mLo = [], mHi = []; let t = 0; // máscaras p/ checar sobreposição rápido
-  while (out.length < k && t < 30000) {
-    t++; const g = P ? amostraPrev(P) : amostra(w), kk = key(g), strict = t < 20000;
-    if (ks.has(kk) || ex.has(kk)) continue;
-    let lo = 0, hi = 0;
-    if (strict) {
-      if (h.past.has(kk)) continue;                              // nunca repete um resultado que já saiu
-      if (!P) { // sobreposição primeiro: nas estratégias ponderadas é o que mais rejeita
-        lo = maskLo(g); hi = maskHi(g); let ruim = false;
-        for (let i = 0; i < mLo.length; i++) if (pc(mLo[i] & lo) + pc(mHi[i] & hi) > 2) { ruim = true; break; }
-        if (ruim) continue;                                      // jogos variados entre si
+  // v12: equilíbrio de dezenas dentro do lote (réplica do Lotolab v39). Para
+  // cada vaga, gera alguns candidatos da própria estratégia e fica com o que
+  // menos repete as dezenas já usadas no lote, com penalidade por
+  // sobreposição acima de 1 dezena igual (na Mega a típica é 0,6). Os pesos
+  // da estratégia continuam mandando; média esperada segue 0,60 por jogo.
+  const freq = Array(61).fill(0), tentativas = k > 50 ? 6 : 10;
+  while (out.length < k && t < 90000) {
+    let best = null, bs = Infinity, bkk = null, blo = 0, bhi = 0;
+    for (let c = 0; c < tentativas && t < 90000; c++) {
+      t++; const g = P ? amostraPrev(P) : amostra(w), kk = key(g), strict = t < 60000;
+      if (ks.has(kk) || ex.has(kk)) continue;
+      let lo = 0, hi = 0, ovEx = 0;
+      if (strict) {
+        if (h.past.has(kk)) continue;                            // nunca repete um resultado que já saiu
+        if (!P) { // sobreposição primeiro: nas estratégias ponderadas é o que mais rejeita
+          lo = maskLo(g); hi = maskHi(g); let ruim = false;
+          for (let i = 0; i < mLo.length; i++) { const ov = pc(mLo[i] & lo) + pc(mHi[i] & hi); if (ov > 2) { ruim = true; break; } ovEx += Math.max(0, ov - 1); }
+          if (ruim) continue;                                    // jogos variados entre si
+        }
+        const f = R || anti ? feat(g) : null;                    // feat uma vez só (filtro + anti-divisão)
+        if (R && !passa(g, R, h, f)) continue;
+        if (anti && f.dat > 3) continue;                         // anti-divisão: no máx. 3 dezenas de 1 a 31
       }
-      const f = R || anti ? feat(g) : null;                      // feat uma vez só (filtro + anti-divisão)
-      if (R && !passa(g, R, h, f)) continue;
-      if (anti && f.dat > 3) continue;                           // anti-divisão: no máx. 3 dezenas de 1 a 31
+      let sf = 0; for (const n of g) sf += freq[n];
+      const score = sf + ovEx * 3 + Math.random() * .5;
+      if (score < bs) { bs = score; best = g; bkk = kk; blo = lo; bhi = hi; }
     }
-    out.push(g); ks.add(kk); if (!P) { mLo.push(lo || maskLo(g)); mHi.push(hi || maskHi(g)); }
+    if (!best) continue;
+    out.push(best); ks.add(bkk); for (const n of best) freq[n]++;
+    if (!P) { mLo.push(blo || maskLo(best)); mHi.push(bhi || maskHi(best)); }
   }
   return out;
 }
